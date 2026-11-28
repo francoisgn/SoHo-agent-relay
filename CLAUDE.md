@@ -24,19 +24,24 @@ policy (managed settings, hooks, `CLAUDE.md`).
 
 | Path | Role |
 |---|---|
-| `claude-relay/` | The relay container: `Dockerfile`, compose, `bin/` (entrypoint, loop, healthcheck), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/deploy.sh`, `scripts/set-token.sh` |
+| `claude-relay/` | The relay container: `Dockerfile`, compose, `bin/` (entrypoint, loop, healthcheck, `unifi`, `relay-acme`), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/` (`deploy.sh`, `set-secret.sh`, `set-token.sh`, `grant-host-ssh.sh`), `tests/` (guard-bash cases) |
 | `homeassistant/` | Home Assistant container. **Paused**, optional: nothing runs |
 | `docs/` | Project docs, including [`docs/belayline-adoption.md`](docs/belayline-adoption.md) |
 | `.harness/` | Vendored Belayline harness (do not edit, see the block above) |
 
 ## Build and tests
 
-There is no unit-test suite: the checks are the linters and a deployment you can observe.
+The checks are the linters, the guard-bash cases and a deployment you can observe.
 
 ```sh
-pre-commit run --all-files      # ShellCheck, hadolint, actionlint, zizmor, markdownlint, JSON/YAML, gitleaks
-scripts/local-check.sh          # the same as CI, with a summary (OK / FAILED / INCOMPLETE)
+pre-commit run --all-files      # ShellCheck, hadolint, actionlint, zizmor, markdownlint, JSON/YAML, gitleaks, guard cases
+scripts/local-check.sh          # the same as CI's pre-commit job, with a summary (OK / FAILED / INCOMPLETE)
+claude-relay/tests/test-guard.sh                               # allow/deny cases of policy/hooks/guard-bash.sh
+pre-commit run gitleaks-history --hook-stage manual            # gitleaks over the full history (CI job "secrets")
 ```
+
+- A change to `claude-relay/policy/hooks/guard-bash.sh` comes with cases in `claude-relay/tests/guard-cases.txt`
+  (seen failing without the change, passing with it).
 
 - A change to a container: build it on the target (`<module>/scripts/deploy.sh --no-up` when the script offers it),
   then check the healthcheck and the audit log. Never claim "works" without having seen it run.
@@ -48,9 +53,12 @@ scripts/local-check.sh          # the same as CI, with a summary (OK / FAILED / 
 - **Safety first.** Least privilege: non-root containers, `cap_drop: ALL`, `no-new-privileges`, read-only rootfs
   where possible, **never the Docker socket**, no published ports unless needed. Tokens are scoped to the minimum
   (read-only when it is enough).
-- **Human approval** before any destructive or network action taken by the relay (delete, move, kill, any
-  `curl`/`ssh`/`git push`…): enforced by `claude-relay/policy/` (`ask`/`deny` rules and hooks), never relaxed
-  in a commit without saying why.
+- **Guardrails in layers**, in `claude-relay/policy/`: the relay runs in Claude Code's auto mode (its classifier
+  judges each action, routine work needs no confirmation); `deny` rules and the `guard-bash` / `guard-git` hooks
+  refuse what must never happen from the relay (acting on its own host, container or policy, printing a secret,
+  pushing to a protected branch, merging); `ask` rules send the listed writes to the operator's phone (UniFi,
+  `gh api` and Gandi writes, package installs, `relay-acme deploy`). Anything destructive or irreversible waits
+  for the operator's explicit "yes" (`policy/CLAUDE.md`). Never relaxed in a commit without saying why.
 - **Audit**: every relay action is logged as JSONL with secrets masked; logs stay on the host, never in git.
 - **No personal data**: no IP, hostname, domain, email, username or serial number in the repository. Machine values
   go in `.env` (gitignored) with a generic `.env.example`; personal context in `local/` (gitignored, only
@@ -60,16 +68,19 @@ scripts/local-check.sh          # the same as CI, with a summary (OK / FAILED / 
 - **Scripts**: bash with `set -euo pipefail`, ShellCheck clean; output in English; colours `ok` green, `warn`
   yellow, `ko` red (off without a TTY or with `NO_COLOR`); a spinner for long tasks. Flag any GNU/BSD difference
   (scripts run on macOS, containers on Debian).
-- **Pin everything**: base images by digest, tool versions as build args, pre-commit hooks by tag, actions by tag.
-- **Language**: English for docs, commits, script output and new comments (the repository is meant to go public).
+- **Pin everything**: base images by digest, tool versions as build args (downloads checked by SHA-256),
+  pre-commit hooks by tag, GitHub Actions by full commit SHA with the tag in a comment (Dependabot bumps both).
+- **Language**: English for docs, commits, script output and new comments (the repository is public).
 
 ## Branches and CI
 
-- Model B (`.harness/docs/BRANCHING-RELEASE.md`): one integration branch, `main`, protected by the `guard-git` hook.
+- Model B (`.harness/docs/BRANCHING-RELEASE.md`): one integration branch, `main`, protected on GitHub by a ruleset
+  (pull request required, no force-push, no deletion: `.github/repo-settings.json`) and locally by the `guard-git` hook.
   Work on `<type>/<short-name>` branches; several agents may work at once, each in its own `git worktree`.
 - Commits: `<zone>: <message>` in English (`relay:`, `homeassistant:`, `harness:`, `ci:`, `docs:`, `repo:`).
-- CI (`.github/workflows/ci.yml`) replays `pre-commit run --all-files` and scans the full history with gitleaks.
-  No remote yet: CI runs once the repository is on GitHub.
+- CI (`.github/workflows/ci.yml`) replays `pre-commit run --all-files` and scans the full history with gitleaks,
+  on every pull request and every push to `main`. CodeQL (default setup), Dependabot and secret scanning with push
+  protection are GitHub settings of the repository; `pre-commit-autoupdate.yml` bumps the hook versions weekly.
 
 ## Project-specific labels
 

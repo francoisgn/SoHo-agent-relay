@@ -23,8 +23,22 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   (`RELAY_SECRET_NAMES` lists them, `guard-bash` refuses to print them); `set-secret.sh --all` pushes a whole
   name → Keychain table (`local/secrets.map`), including `cmd:` sources such as `gh auth token`.
 
+### Fixed
+
+- `guard-bash`: bypasses closed, each pinned by a case in `tests/guard-cases.txt`: a read-only `docker logs
+  claude-relay` no longer excuses a destructive command on the same line, backslash-newline no longer splits a
+  refused command, `kill -9 1` inside a quoted `ssh`, quoted roots and `${HOME}` for recursive `rm`,
+  `--mount src=/`, `declare -p` / `typeset -p` / option-only `env`. New refusals: the managed `gh` deny rules
+  mirrored in the hook (`/usr/bin/gh pr merge`, `bash -c 'gh …'`), and any `~/.ssh` path.
+- `bin/unifi`: `..` and `%2e` refused in the path, which otherwise reached the console's other APIs.
+- CI: the `secrets` job really scans the full history (pinned gitleaks through the manual pre-commit hook
+  `gitleaks-history`); `gitleaks-action` only scanned the commits of the push or pull request.
+
 ### Changed
 
+- README rewritten: header image, Excalidraw diagrams (architecture, path of one action, composition; light and
+  dark, sources in `docs/assets/src/`), social preview, statements checked against the code (no CPU quota, host SSH
+  as a known limit, certificate integration listed).
 - Auto mode: Claude Code's classifier reviews every action; `ask` only for UniFi writes, `gh api` writes and package
   installs; the base `CLAUDE.md` keeps the announced-yes rule for destructive or irreversible actions.
 - In-container SSH alias of the host renamed `docker-host` (rerun `scripts/grant-host-ssh.sh` after deploying).

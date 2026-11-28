@@ -50,7 +50,7 @@ question. The configuration here is meant to be copied and adapted to other home
 | FinOps, stewards (`issue-steward`, `doc-steward`, `flow-monitor`), flow dashboard, `/status-report` | One operator and a few changes a week: nothing to steer or measure. Their workflows cost runner minutes and tokens |
 | Compliance reviewers (GDPR, NIS2, ISO 27001…) and `/compliance-review` | No regulated data or customer; the security model lives in `SECURITY.md` and the relay policy |
 | Lots and orchestration (`/lot-start`, `/lot-finish`, `ORCHESTRATION.md`), merge gate, issue reconciliation, orchestrator state, operator decisions file (`docs/DECISIONS.md`) | Small changes, one operator: no lot plan and no parallel agents to coordinate |
-| README standard (Excalidraw diagram, progress table, `readme-check.py`, `/readme-update`) | The README is hand-written, NFO-style, with ASCII diagrams |
+| README standard (Excalidraw diagram, progress table, `readme-check.py`, `/readme-update`) | The README is hand-written, with its own header image and Excalidraw diagrams (`docs/assets/src/`) |
 | Reusable workflows (`harness.yml`: labels, issue and PR hygiene, settings as code, AI review) and `harness-sync.yml` | Not needed on a repository this small (decision 2026-11-27); the repository's own CI replays pre-commit and gitleaks |
 | `/feedback-triage` and the feedback form | Made for app user feedback |
 | Lot and compliance templates, Excalidraw architecture seed, CodeRabbit (`.coderabbit.yaml`) | No lot plan; the `adversarial-reviewer` agent is the second review |
