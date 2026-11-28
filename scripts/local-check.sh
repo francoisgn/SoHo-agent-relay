@@ -131,7 +131,8 @@ finish() {
 
 # >>> steps
 # One step per CI step (.github/workflows/ci.yml, job pre-commit). The full-history gitleaks scan of the "secrets" job
-# is CI-only: pre-commit's gitleaks hook already scans what you commit.
+# is not replayed here (pre-commit's gitleaks hook already scans what you commit); by hand:
+# pre-commit run gitleaks-history --hook-stage manual
 step "pre-commit (same hooks as local)" "pre-commit" "" <<'CMD'
 pre-commit run --all-files --show-diff-on-failure
 CMD
