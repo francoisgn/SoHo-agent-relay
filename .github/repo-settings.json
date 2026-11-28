@@ -1,7 +1,7 @@
 {
   "$comment": "Repository settings as code. No settings workflow here (docs/belayline-adoption.md): after a merge that changes this file, the operator applies it with `GH_TOKEN=<admin token> .harness/scripts/repo-settings.py --repo francoisgn/SoHo-agent-relay --apply` (without --apply: drift check). Change it by PR, never by hand in Settings. Required checks (the CI job names `pre-commit` and `secrets`) are not listed yet: CI-BUDGET.md §4. Security features (private vulnerability reporting, secret scanning, Dependabot, CodeQL default setup) are not covered by the script: see SECURITY.md.",
   "repository": {
-    "description": "Always-on Claude Code agent in a hardened container on a home server (NAS), with guardrails: policy hooks, PR-only GitHub, read-mostly network APIs.",
+    "description": "Always-on Claude Code agent in a hardened container on a home NAS, driven from your phone (Remote Control), with guardrails outside the model: managed policy, guard hooks, audit log, PR-only GitHub.",
     "delete_branch_on_merge": true,
     "has_wiki": false,
     "has_projects": false
@@ -13,7 +13,17 @@
     "homelab",
     "synology",
     "guardrails",
-    "self-hosted"
+    "self-hosted",
+    "claude",
+    "anthropic",
+    "nas",
+    "docker-compose",
+    "unifi",
+    "letsencrypt",
+    "acme-sh",
+    "telegram",
+    "agent-security",
+    "bash"
   ],
   "rulesets": [
     {
