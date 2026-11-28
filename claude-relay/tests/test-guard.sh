@@ -17,6 +17,7 @@ fail=0 total=0
 while IFS=$'\t' read -r expected command; do
   case "$expected" in ''|'#'*) continue ;; esac
   total=$((total + 1))
+  command=${command//<NL>/$'\n'} # <NL> in a case: a newline in the command
   out=$(jq -cn --arg c "$command" '{tool_input:{command:$c}}' | bash "$guard")
   got=allow
   [ -n "$out" ] && got=deny

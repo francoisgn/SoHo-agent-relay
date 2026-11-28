@@ -31,6 +31,11 @@ case "$path" in
   /v1/*) ;;
   *) die "path must start with /v1/ (got '$path')" ;;
 esac
+# Stay under the integration API: curl collapses `..` segments (also written %2e) before it sends the request,
+# which would reach the console's other APIs with the key. The query string is not concerned.
+case "${path%%\?*}" in
+  *..* | *%2[eE]*) die "path must not contain '..' (got '$path')" ;;
+esac
 
 # URL lue dans l'environnement de PID 1 (fixé par compose) : un `UNIFI_URL=… unifi get` ne peut
 # pas détourner la clé vers un autre serveur. Hors conteneur (tests) : variable d'environnement.

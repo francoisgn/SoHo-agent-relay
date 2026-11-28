@@ -10,6 +10,11 @@
 set -uo pipefail
 
 cmd=$(jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
+# Line continuations: the shell joins `docker restart \<newline>claude-relay` before running it, while grep
+# reads line by line. The joined text is checked in addition to the raw one, never instead of it.
+if [[ $cmd == *$'\\\n'* ]]; then
+  cmd+=$'\n'${cmd//$'\\\n'/}
+fi
 
 deny() {
   jq -cn --arg r "Blocked by claude-relay guard: $1." '{
@@ -44,21 +49,23 @@ fi
 
 # --- 2. Démon Docker, son propre conteneur, réseaux ------------------------------------
 if grep -Eq "${B}(dockerd|containerd)${E}" <<<"$cmd" \
-  || grep -Eq "(kill|pkill|killall)[^;&|]*(dockerd|containerd|sshd|synoscgi|nginx|[[:space:]]-1([[:space:]]|$)|[[:space:]]1([[:space:]]|$))" <<<"$cmd"; then
+  || grep -Eq "(kill|pkill|killall)[^;&|]*(dockerd|containerd|sshd|synoscgi|nginx|[[:space:]]-?1${E})" <<<"$cmd"; then
   self_saw "Touching the Docker daemon, sshd or PID 1"
 fi
-if grep -Eq "${D}[^;&|]*claude-relay" <<<"$cmd"; then
-  # Lecture de son propre état tolérée ; tout le reste sur lui-même est refusé.
-  if ! grep -Eq "${D}[[:space:]]*(ps|logs|stats|inspect|images|top|port)([[:space:]]|$)" <<<"$cmd"; then
-    self_saw "Acting on the claude-relay container, image or project"
-  fi
+# Lecture de son propre état tolérée ; tout le reste sur lui-même est refusé.
+# Per invocation: the read-only ones are neutralised first (BSD and GNU `sed -E`), so that a
+# `docker logs claude-relay` does not excuse a `docker rm -f claude-relay` on the same line.
+RO="${D}[[:space:]]*(ps|logs|stats|inspect|images|top|port)([[:space:]]|\$)"
+others=$(sed -E "s#${RO}#\\1ro-docker #g" <<<"$cmd") || others=$cmd # sed failing: no tolerance at all
+if grep -Eq "${D}[^;&|]*claude-relay" <<<"$others"; then
+  self_saw "Acting on the claude-relay container, image or project"
 fi
 if grep -Eq "${D}[[:space:]]*(system|network|volume|builder|image|container)[[:space:]]+(prune|rm|disconnect)" <<<"$cmd" \
   || grep -Eq "${D}[[:space:]]*(stop|kill|restart|rm|pause|update)[^;&|]*(\\\$\(|\`|[[:space:]]-a([[:space:]]|$)|--all)" <<<"$cmd" \
   || grep -Eq "${D}[[:space:]]*([^;&|]*[[:space:]])?(down|--remove-orphans)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
   self_saw "Bulk Docker action (prune, mass stop/rm, network change, compose down)"
 fi
-if grep -Eq "${D}[[:space:]]*(run|create)[^;&|]*(--privileged|--pid[= ]host|--net(work)?[= ]host|--userns[= ]host|--cap-add|(-v|--volume|--mount)[= ]+[^[:space:]]*(/:|source=/[,[:space:]]|docker\.sock))" <<<"$cmd"; then
+if grep -Eq "${D}[[:space:]]*(run|create)[^;&|]*(--privileged|--pid[= ]host|--net(work)?[= ]host|--userns[= ]host|--cap-add|(-v|--volume|--mount)[= ]+[^[:space:]]*(/:|(source|src)=/[,[:space:]]|docker\.sock))" <<<"$cmd"; then
   self_saw "Privileged or host-root container (escape route)"
 fi
 
@@ -81,7 +88,7 @@ fi
 # rm récursif : refusé sur une racine (/, volume, dossier partagé, home), toléré ailleurs
 # (ménage) ; en mode auto, le classifieur de Claude Code juge en plus chaque commande.
 if grep -Eq "${B}rm[[:space:]]+([^;&|]*[[:space:]])?(-[[:alnum:]]*[rR][[:alnum:]]*|--recursive)" <<<"$cmd" \
-  && grep -Eq "[[:space:]](/|/\*|/volume[0-9]+/?(\*)?|/volume[0-9]+/[^/[:space:]\"']+/?(\*)?|~/?|\\\$HOME/?|\*|\.|\.\.)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
+  && grep -Eq "[[:space:]\"'](/|/\*|/volume[0-9]+/?(\*)?|/volume[0-9]+/[^/[:space:]\"']+/?(\*)?|~/?|\\\$HOME/?|\\\$\{HOME\}/?|\*|\.|\.\.)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
   deny "recursive rm on a root, volume, shared folder or home. Target a precise subfolder"
 fi
 
@@ -95,8 +102,9 @@ fi
 # Jetons des intégrations : GH_TOKEN est dans l'environnement de claude (gh en a besoin) ;
 # on refuse ce qui l'afficherait ou l'exfiltrerait (le wrapper unifi lit sa clé lui-même).
 if grep -Eq '\$\{?(GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)\b' <<<"$cmd" \
-  || grep -Eq "${B}(printenv|export[[:space:]]+-p|declare[[:space:]]+-[a-zA-Z]*x)${E}" <<<"$cmd" \
+  || grep -Eq "${B}(printenv|export[[:space:]]+-p|(declare|typeset)[[:space:]]+-[a-zA-Z]*[xp])${E}" <<<"$cmd" \
   || grep -Eq "${B}(env|set|export)[[:space:]]*([;&|)\"']|$)" <<<"$cmd" \
+  || grep -Eq "${B}env([[:space:]]+(-u[[:space:]]+[^[:space:]]+|-[^[:space:]]+))+[[:space:]]*([;&|)\"']|$)" <<<"$cmd" \
   || grep -Eq "${B}gh[[:space:]]+auth[[:space:]]+(token|status)" <<<"$cmd" \
   || grep -Eq "credential[[:space:]]+fill|git-credential|/proc/[^[:space:]]*/environ" <<<"$cmd"; then
   deny "this would print or leak an integration token (GH_TOKEN, credentials). Use gh/git/unifi directly"
@@ -111,6 +119,14 @@ for v in ${RELAY_SECRET_NAMES:-}; do
     deny "this would print or write the secret \$$v. Use it only as an argument of the command that needs it"
   fi
 done
+# Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'` or `command gh …`.
+if grep -Eq "${B}gh[[:space:]]+(pr[[:space:]]+merge|repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
+  deny "merging, repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
+fi
+# SSH keys and client config (managed rules deny Read/Edit of ~/.ssh, but not `cat`, `grep -r` or a `..` path).
+if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then
+  deny "access to SSH keys or SSH client configuration (~/.ssh)"
+fi
 if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)' <<<"$cmd"; then
   deny "access to the relay's own credentials, policy, audit log or deployed files"
 fi

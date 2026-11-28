@@ -25,7 +25,8 @@ services:
 
     # Durcissement : non-root (USER de l'image), aucun privilège, rootfs en lecture seule.
     # Pas de socket Docker, pas de privileged, aucun port publié, aucun partage de
-    # données de l'hôte monté. Réseau bridge par défaut : sortant HTTPS seulement.
+    # données de l'hôte monté. Default bridge network: nothing listens, but outbound traffic is NOT
+    # filtered here (Internet and LAN, any port); restrict it on the host firewall or the router if needed.
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
