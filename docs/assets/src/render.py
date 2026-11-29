@@ -72,7 +72,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_error(404)
         bg = "#0d1117" if name.endswith("-dark") else "#ffffff"
         if kind == "export":
-            with open(os.path.join(OUT, name + ".excalidraw")) as f:
+            src = os.path.normpath(os.path.join(OUT, name + ".excalidraw"))
+            if not src.startswith(os.path.normpath(OUT) + os.sep):
+                return self.send_error(404)
+            with open(src) as f:
                 page = EXPORT_PAGE % {"scene": json.dumps(json.load(f))}
         else:
             page = PREVIEW_PAGE % {"name": name, "bg": bg}
