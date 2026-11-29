@@ -61,8 +61,8 @@ read_source() {
 # Vérifie la source, puis pousse. Retour 1 (sans arrêter --all) si elle manque.
 set_one() {
   local name=$1 source=$2 account=${3:-$RELAY_KEYCHAIN_ACCOUNT}
-  [[ $name =~ ^[a-z0-9_]+$ ]] || {
-    ko "name must match [a-z0-9_]+ (got '$name')"
+  [[ $name =~ ^[a-z][a-z0-9_]*$ ]] || {
+    ko "name must match [a-z][a-z0-9_]* (got '$name')"
     return 1
   }
   if [[ $source != cmd:* ]]; then

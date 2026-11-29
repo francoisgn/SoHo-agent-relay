@@ -91,7 +91,7 @@ write_config() {
 spin "Writing ssh config (alias 'docker-host' -> $RELAY_HOST_ADDR) and pinned host key" write_config
 
 test_ssh() {
-  dexec ssh -o BatchMode=yes docker-host "'echo connected as \$(id -un) on \$(hostname); sudo -n /usr/local/bin/docker ps -q | wc -l | sed \"s/^/containers visible: /\"'"
+  dexec ssh -o BatchMode=yes docker-host "'echo connected as \$(id -un) on \$(hostname); sudo -n docker ps -q | wc -l | sed \"s/^/containers visible: /\"'"
 }
 spin "Testing 'ssh docker-host' from the container" test_ssh
 ok "relay can administer its host via 'ssh docker-host' (guard-bash still blocks self-sawing actions)"

@@ -14,8 +14,9 @@ Deviations from the Belayline harness, each with its reason. They win over `.har
 - **TDD means "seen failing, then passing" with the tools this repository has**: a linter rule, a `bash -n` /
   ShellCheck finding, a `deploy.sh` run, a healthcheck, a guard hook that refuses a command. No unit-test suite is
   required for Dockerfiles, compose files and short scripts. Reason: infrastructure, not a product.
-- **README**: hand-written, NFO-style ASCII banner and diagrams, no Excalidraw diagram, no progress table, no
-  `/readme-update`. Reason: small repository, the README is part of its identity (`README-STANDARD.md` not vendored).
+- **README**: hand-written, with a header image and Excalidraw diagrams generated from `docs/assets/src/`
+  (`gen.py`, `render.py`); no progress table, no `/readme-update`, no `readme-check.py`. Reason: small repository,
+  the operator's house style across repositories (`README-STANDARD.md` not vendored).
 - **No lots, orchestration, harness workflows, dashboard, FinOps, stewards, compliance reviewers, merge gate,
   operator decisions file or CodeRabbit.**
   Reason: one operator, a few changes a week; their cost (context, workflows, tokens) exceeds their value here.

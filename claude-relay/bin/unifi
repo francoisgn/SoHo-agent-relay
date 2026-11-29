@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# unifi : appel de l'API d'intégration locale UniFi Network depuis le relais, sans jamais
-# exposer la clé (ni en argument, ni dans l'environnement, ni à l'écran).
+# unifi : appel de l'API d'intégration locale UniFi Network depuis le relais, sans passer la clé
+# en argument ni l'afficher. (relay-loop l'exporte aussi en UNIFI_API_KEY, comme les autres secrets :
+# guard-bash refuse de l'afficher et fait confirmer un curl brut en écriture.)
 #
 #   unifi get <chemin>                    ex. unifi get /v1/sites
 #   unifi post|put|patch <chemin> <json>  écriture : la politique managée demande une approbation
@@ -30,6 +31,11 @@ esac
 case "$path" in
   /v1/*) ;;
   *) die "path must start with /v1/ (got '$path')" ;;
+esac
+# Stay under the integration API: curl collapses `..` segments (also written %2e) before it sends the request,
+# which would reach the console's other APIs with the key. The query string is not concerned.
+case "${path%%\?*}" in
+  *..* | *%2[eE]*) die "path must not contain '..' (got '$path')" ;;
 esac
 
 # URL lue dans l'environnement de PID 1 (fixé par compose) : un `UNIFI_URL=… unifi get` ne peut
