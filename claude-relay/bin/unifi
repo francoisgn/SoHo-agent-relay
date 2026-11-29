@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# unifi : appel de l'API d'intégration locale UniFi Network depuis le relais, sans jamais
-# exposer la clé (ni en argument, ni dans l'environnement, ni à l'écran).
+# unifi : appel de l'API d'intégration locale UniFi Network depuis le relais, sans passer la clé
+# en argument ni l'afficher. (relay-loop l'exporte aussi en UNIFI_API_KEY, comme les autres secrets :
+# guard-bash refuse de l'afficher et fait confirmer un curl brut en écriture.)
 #
 #   unifi get <chemin>                    ex. unifi get /v1/sites
 #   unifi post|put|patch <chemin> <json>  écriture : la politique managée demande une approbation

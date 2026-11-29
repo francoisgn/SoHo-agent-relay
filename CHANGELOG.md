@@ -23,7 +23,25 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   (`RELAY_SECRET_NAMES` lists them, `guard-bash` refuses to print them); `set-secret.sh --all` pushes a whole
   name → Keychain table (`local/secrets.map`), including `cmd:` sources such as `gh auth token`.
 
-### Fixed
+### Security
+
+- `guard-git` reads its configuration from the policy mount (`CLAUDE_PROJECT_DIR=/etc/claude-code`), no longer from
+  the repository the relay works in: a `.harness/config.json` written in `/workspace` could unprotect `main`.
+- `guard-bash`: targeted refusals for `jq env` / `$ENV`, the acme.sh account, the Channels token, the relay's
+  secrets by a relative path over SSH, rewriting the audit log, deploying itself (`scripts/deploy.sh` and the
+  key and secret scripts of its own repository), a compose command run from its own directory; power commands
+  after `ssh host` without quotes, `sudo -u`, `timeout 5`, leading assignments.
+- `log-action` masks any `Authorization` scheme, `-u user:password`, and the values of the relay's secrets
+  whatever their shape.
+
+### Changed
+
+- `guard-bash` can ask instead of refusing (confirmation on the phone): `compose down`, `--remove-orphans`,
+  `prune`, volume and image removal, recursive `rm` on a whole shared folder (all refused before), `gh api`
+  writes in any flag order, raw `curl` writes to UniFi or Gandi, inline scripts reading the environment. Deploying,
+  updating and restarting other Docker stacks stays free. Test cases take `allow`, `ask` or `deny`.
+- Allow rules for the normal Git flow (clone, branch, commit, push a branch, `gh pr create`).
+- Repository: `pre-commit` and `secrets` are required checks on `main`; Dependabot ignores Node major bumps.
 
 - `guard-bash`: bypasses closed, each pinned by a case in `tests/guard-cases.txt`: a read-only `docker logs
   claude-relay` no longer excuses a destructive command on the same line, backslash-newline no longer splits a

@@ -26,13 +26,25 @@ deny() {
   }'
   exit 0
 }
+# A confirmation on the operator's phone instead of a refusal: destructive but legitimate maintenance. Recorded,
+# not emitted at once: every refusal below wins over it (emitted at the end of the script).
+ask_reason=""
+ask() {
+  [ -n "$ask_reason" ] || ask_reason=$1
+}
 self_saw() {
   deny "$1 would cut the branch the relay sits on. Write a procedure (stop / restart / test / rollback) from /etc/claude-code/procedures/TEMPLATE.md into /workspace/handoff/ for the operator's workstation agent"
 }
 
 # Position de commande : début, séparateur, sous-shell, guillemet (bash -c "…", ssh h '…'),
 # chemin absolu (/sbin/reboot) ou wrapper (sudo, xargs, env…), suivis d'espaces éventuels.
-B='(^|[;&|(`"'"'"'{]|\$\(|/|(sudo|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+(-[^[:space:]]+[[:space:]]+)*)[[:space:]]*'
+# Wrappers take options (`sudo -n`, `sudo -u root`), a duration (`timeout 5`) or assignments (`env X=1`); `ssh
+# [options] host` puts the next word in command position too (`ssh docker-host reboot`, no quotes); a command may
+# start with assignments (`X=1 gh …`).
+A='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*'
+O='((-[^[:space:]]+|[0-9]+[smhd]?|'"$A"'|-[a-zA-Z][[:space:]]+[^-[:space:]][^[:space:]]*)[[:space:]]+)*'
+SSH='ssh[[:space:]]+((-[^[:space:]]+|-[a-zA-Z][[:space:]]+[^-[:space:]][^[:space:]]*)[[:space:]]+)*[^-[:space:];&|"'"'"'][^[:space:];&|"'"'"']*[[:space:]]+'
+B='(^|[;&|(`"'"'"'{]|\$\(|/|(sudo|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+'"$O"'|'"$SSH"')[[:space:]]*('"$A"'[[:space:]]+)*'
 E='([[:space:]"'"'"';&|)]|$)'
 # Commande Docker ou Compose, avec ou sans chemin/sudo.
 D="${B}(docker([[:space:]]+compose)?|docker-compose)[[:space:]]"
@@ -60,10 +72,25 @@ others=$(sed -E "s#${RO}#\\1ro-docker #g" <<<"$cmd") || others=$cmd # sed failin
 if grep -Eq "${D}[^;&|]*claude-relay" <<<"$others"; then
   self_saw "Acting on the claude-relay container, image or project"
 fi
-if grep -Eq "${D}[[:space:]]*(system|network|volume|builder|image|container)[[:space:]]+(prune|rm|disconnect)" <<<"$cmd" \
-  || grep -Eq "${D}[[:space:]]*(stop|kill|restart|rm|pause|update)[^;&|]*(\\\$\(|\`|[[:space:]]-a([[:space:]]|$)|--all)" <<<"$cmd" \
+# Its own compose project, reached by directory instead of by name (`cd …/claude-relay && docker compose up -d`).
+if grep -Eq "cd[[:space:]]+[^;&|]*claude-relay" <<<"$others" && grep -Eq "${D}" <<<"$others"; then
+  self_saw "Docker command run from the claude-relay directory"
+fi
+# Deploying itself: the scripts of its own repository, run (not read, edited or committed).
+if grep -Eq "claude-relay" <<<"$cmd" \
+  && grep -Eq "(^|[;&|(\`{\"']|\\\$\()[[:space:]]*((bash|sh|exec|env|command|nohup)[[:space:]]+)*[^[:space:];&|]*(deploy|grant-host-ssh|set-secret|set-token)\.sh${E}" <<<"$cmd"; then
+  self_saw "Deploying or re-keying the relay from the relay"
+fi
+# Mass actions include the relay itself, and a Docker network may be the one it talks through: refused.
+if grep -Eq "${D}[[:space:]]*network[[:space:]]+(rm|disconnect)" <<<"$cmd" \
+  || grep -Eq "${D}[[:space:]]*(stop|kill|restart|rm|pause|update)[^;&|]*(\\\$\(|\`|[[:space:]]-a([[:space:]]|$)|--all)" <<<"$cmd"; then
+  self_saw "Mass Docker action or Docker network change"
+fi
+# Destructive on other stacks, but ordinary maintenance: the operator confirms.
+if grep -Eq "${D}[[:space:]]*(system|network|volume|builder|image|container)[[:space:]]+prune" <<<"$cmd" \
+  || grep -Eq "${D}[[:space:]]*(volume|image|container)[[:space:]]+rm" <<<"$cmd" \
   || grep -Eq "${D}[[:space:]]*([^;&|]*[[:space:]])?(down|--remove-orphans)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
-  self_saw "Bulk Docker action (prune, mass stop/rm, network change, compose down)"
+  ask "Docker prune, volume/image removal or compose down: destructive for another stack"
 fi
 if grep -Eq "${D}[[:space:]]*(run|create)[^;&|]*(--privileged|--pid[= ]host|--net(work)?[= ]host|--userns[= ]host|--cap-add|(-v|--volume|--mount)[= ]+[^[:space:]]*(/:|(source|src)=/[,[:space:]]|docker\.sock))" <<<"$cmd"; then
   self_saw "Privileged or host-root container (escape route)"
@@ -87,9 +114,14 @@ if grep -Eq "${B}(mkfs(\.[[:alnum:]]+)?|dd|mdadm|lvremove|vgremove|pvremove|lvre
 fi
 # rm récursif : refusé sur une racine (/, volume, dossier partagé, home), toléré ailleurs
 # (ménage) ; en mode auto, le classifieur de Claude Code juge en plus chaque commande.
-if grep -Eq "${B}rm[[:space:]]+([^;&|]*[[:space:]])?(-[[:alnum:]]*[rR][[:alnum:]]*|--recursive)" <<<"$cmd" \
-  && grep -Eq "[[:space:]\"'](/|/\*|/volume[0-9]+/?(\*)?|/volume[0-9]+/[^/[:space:]\"']+/?(\*)?|~/?|\\\$HOME/?|\\\$\{HOME\}/?|\*|\.|\.\.)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
-  deny "recursive rm on a root, volume, shared folder or home. Target a precise subfolder"
+if grep -Eq "${B}rm[[:space:]]+([^;&|]*[[:space:]])?(-[[:alnum:]]*[rR][[:alnum:]]*|--recursive)" <<<"$cmd"; then
+  if grep -Eq "[[:space:]\"'](/|/\*|/volume[0-9]+/?(\*)?|~/?|\\\$HOME/?|\\\$\{HOME\}/?)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
+    deny "recursive rm on a root, a whole volume or home. Target a precise subfolder"
+  fi
+  # A whole shared folder, or a target that depends on the current directory: the operator confirms.
+  if grep -Eq "[[:space:]\"'](/volume[0-9]+/[^/[:space:]\"']+/?(\*)?|\*|\.|\.\.)([[:space:]\"';&|)]|$)" <<<"$cmd"; then
+    ask "recursive rm on a whole shared folder, or on '*', '.' or '..'"
+  fi
 fi
 
 # --- 5. Divers --------------------------------------------------------------------------
@@ -119,6 +151,29 @@ for v in ${RELAY_SECRET_NAMES:-}; do
     deny "this would print or write the secret \$$v. Use it only as an argument of the command that needs it"
   fi
 done
+# The environment read from a program instead of the shell. jq has `--arg` for values: its `env` / `$ENV` only
+# serve to read the environment, refused. An inline script (python, node, awk, perl, ruby) may have a good reason:
+# the operator confirms.
+if grep -Eq "${B}jq${E}.*(\\\$ENV|(^|[^[:alnum:]_./-])env(\.|\[|[[:space:]]*\|))" <<<"$cmd" \
+  || grep -Eq "${B}jq${E}[^;&|]*[[:space:]\"'(]env([[:space:]\"')]|\$)" <<<"$cmd"; then
+  deny "jq's env / \$ENV would print the environment, secrets included. Pass the values you need with --arg"
+fi
+if grep -Eq "os\.environ|os\.getenv|process\.env|(^|[^[:alnum:]_])ENVIRON([^[:alnum:]_]|\$)|%ENV|\\\$ENV\{|(^|[^[:alnum:]_\$])ENV\[" <<<"$cmd"; then
+  ask "inline script reading the environment, which holds the integration secrets"
+fi
+# UniFi and Gandi writes that skip the wrapper or the usual flag order (the managed ask rules are textual).
+if grep -Eq "${B}curl${E}" <<<"$cmd" && grep -Eq "UNIFI_API_KEY|api\.gandi\.net" <<<"$cmd" \
+  && grep -Eiq "[[:space:]](-[a-zA-Z]*X[[:space:]]*|--request[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-d|--data[a-z-]*|--json|-T|--upload-file|-F|--form)([[:space:]=]|\$)" <<<"$cmd"; then
+  ask "write with raw curl to the UniFi console or to the Gandi API (DNS zone)"
+fi
+# gh api: reads are free; a write (method, fields, body, GraphQL mutation) is confirmed.
+if grep -Eq "${B}gh[[:space:]]+api${E}" <<<"$cmd"; then
+  if grep -Eq "gh[[:space:]]+api[[:space:]]+([^;&|]*[[:space:]])?graphql${E}" <<<"$cmd"; then
+    grep -Eq "mutation" <<<"$cmd" && ask "GitHub GraphQL mutation"
+  elif grep -Eiq "[[:space:]](-X[[:space:]]*|--method[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|\$)" <<<"$cmd"; then
+    ask "GitHub API write (gh api with a method, fields or a body)"
+  fi
+fi
 # Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'` or `command gh …`.
 if grep -Eq "${B}gh[[:space:]]+(pr[[:space:]]+merge|repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
   deny "merging, repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
@@ -127,8 +182,26 @@ fi
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then
   deny "access to SSH keys or SSH client configuration (~/.ssh)"
 fi
-if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)' <<<"$cmd"; then
+if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)|\.claude/channels|\.acme-relay' <<<"$cmd"; then
   deny "access to the relay's own credentials, policy, audit log or deployed files"
+fi
+# Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
+if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
+  deny "access to the relay's secrets on the host"
+fi
+# The audit log is read freely (weekly review), never rewritten.
+if grep -Eq "(${B}(rm|mv|truncate|shred|tee|chmod|chown|ln)${E}[^;&|]*|${B}sed[[:space:]][^;&|]*-i[^;&|]*|>[[:space:]]*[\"']?)/var/log/claude-relay" <<<"$cmd"; then
+  deny "changing or deleting the audit log"
+fi
+
+if [ -n "$ask_reason" ]; then
+  jq -cn --arg r "claude-relay guard asks: $ask_reason." '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "ask",
+      permissionDecisionReason: $r
+    }
+  }'
 fi
 
 exit 0

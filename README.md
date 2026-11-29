@@ -74,11 +74,22 @@ the model.
 | Container | Non-root (`uid 1500`), `cap_drop: ALL`, `no-new-privileges`, read-only root filesystem, `/tmp` in tmpfs, memory capped (1 GB), halved CPU weight |
 | Host | **No Docker socket**, no privileged mode, no published port, no NAS share mounted. Only its own volumes: home, workspace, logs, secrets (read-only) |
 | Policy | Managed settings mounted read-only, above anything Claude can write: `deny` for `docker`, `sudo`, `rm -r`, `dd`, power commands, `gh pr merge` and repository settings, reading credentials or `/proc/*/environ`, editing its own settings, hooks or logs. Writes outside the workspace blocked |
-| Approval | Auto mode: Claude Code's classifier judges each action and lets routine work through. `ask` remains for UniFi writes, `gh api` writes, package installs, certificate deployment, DNS zone writes and any `--insecure`. The base `CLAUDE.md` requires an announced yes for anything destructive or irreversible. Prompts land on the phone |
-| Guards | `guard-bash` (`PreToolUse`) refuses what would cut the branch the relay sits on (host power and services, Docker daemon, its own container, network, SSH access, storage), recursive `rm` on a root, and commands that would print a secret, even wrapped (`bash -c '…'`, `ssh host '…'`, absolute paths). `guard-git` (Belayline) refuses pushes to protected branches, force-push and `--no-verify` |
+| Approval | Auto mode: Claude Code's classifier judges each action and lets routine work through. `ask` (rules, or `guard-bash` for what rules cannot see) remains for UniFi writes, `gh api` writes, package installs, certificate deployment, DNS zone writes, any `--insecure`, and destructive Docker or file maintenance on the host. The base `CLAUDE.md` requires an announced yes for anything destructive or irreversible. Prompts land on the phone |
+| Guards | `guard-bash` (`PreToolUse`) refuses what would cut the branch the relay sits on (host power and services, Docker daemon, its own container and deployment, network, SSH access, storage), recursive `rm` on a root, and commands that would print a secret, even wrapped (`bash -c '…'`, `ssh host '…'`, absolute paths). `guard-git` (Belayline) refuses pushes to protected branches, force-push and `--no-verify`; its configuration is read from the policy mount, not from the repository being worked on |
 | Audit | `log-action` (`PostToolUse`) appends each executed tool call to `actions.jsonl` on the host: secrets masked (Anthropic, GitHub, Telegram, JWT, bearer, private keys, `password=`…), rotated by size (5 files of 5 MB) |
 | Secrets | One per integration, in the Mac's Keychain, pushed through pipes to `600` files outside the repository, exported to the agent as environment variables that `guard-bash` refuses to print |
 | Repository | No IP, hostname or email in git: values in `.env`, personal context in `local/`, both gitignored. gitleaks at commit time and over the full history in CI |
+
+What that leaves the relay free to do, and where it stops (each line is pinned by cases in
+[`claude-relay/tests/guard-cases.txt`](claude-relay/tests/guard-cases.txt)):
+
+| Area | Free | Asked first | Refused |
+|---|---|---|---|
+| Host (NAS) | Reads, routine maintenance, other Docker stacks: `compose pull`, `up -d`, `restart`, `logs`, a new stack | `compose down`, `--remove-orphans`, `prune`, volume or image removal, recursive `rm` on a whole shared folder | Anything on `claude-relay` itself (container, image, project, deployed files, its own deploy scripts), mass stop/rm, Docker network removal, power, services, network, SSH access, disks, `rm -r` on a root or a whole volume |
+| UniFi | `unifi get` | Every write, through the wrapper or raw `curl` with the key | Paths outside the integration API |
+| Git and GitHub | Clone, branch, commit, push a branch, `gh pr create`, `gh` reads, including on its own repository (self-update by pull request) | `gh api` writes (method, fields, body, GraphQL mutation) | Push to a protected branch, force-push, `--no-verify`, merge, repository settings, secrets, workflows |
+| Secrets | Used as arguments of the command that needs them; `jq` in general | Inline script reading the environment (`os.environ`, `process.env`, `ENVIRON`) | Printing them (`echo`, `printenv`, `jq env`, `gh auth token`), reading the acme.sh account, the Channels token, `~/.ssh`, the secret files |
+| Audit log | Reading it | | Rewriting or deleting it |
 
 Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md)):
 
@@ -88,6 +99,8 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
   without a prompt, so `guard-bash` and the model's own instructions are what stand in between.
 - The UniFi local API key has no scope: the policy is its only limit.
 - The audit log records what ran, not what was refused, and the container user writes it: export it to be tamper-proof.
+- `guard-bash` matches text: a container named by its id, a split word (`re""boot`) or a script written to a file
+  then run get past it. The classifier and the model's instructions are the other layers.
 - Remote Control goes through Anthropic's service, which stores the conversation; if it is down, the relay keeps
   running but is unreachable.
 
@@ -146,9 +159,9 @@ Tokens and guardrails per integration, in French: [`claude-relay/README.md`](cla
 
 | Target | Status | How | Scope |
 |---|---|---|---|
-| Host over SSH | **wired**, opt-in | `scripts/grant-host-ssh.sh`: dedicated key, alias `docker-host` in the container | Allowed without a prompt; `guard-bash` refuses self-sawing actions, the base `CLAUDE.md` asks for an announced yes before any change |
+| Host over SSH | **wired**, opt-in | `scripts/grant-host-ssh.sh`: dedicated key, alias `docker-host` in the container | Reads and other Docker stacks (pull, up, restart) without a prompt; destructive maintenance asked first; `guard-bash` refuses self-sawing actions |
 | NAS certificate (Let's Encrypt) | **wired**, needs a domain and two secrets | `bin/relay-acme`: acme.sh, DNS-01 through Gandi LiveDNS (no open port), deployed to DSM, renewal checked daily | `status` and `renew` free; `deploy`, `issue --force` and other DNS zone writes asked first |
-| GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Branches and pull requests only: `guard-git` on every repository; merge, repository deletion and settings denied |
+| GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Branches and pull requests only, without a prompt: `guard-git` on every repository; merge, repository deletion and settings denied. The relay updates itself the same way: a pull request on this repository, merged and deployed by the operator |
 | UniFi network | **wired**, needs an API key | UniFi Network local integration API through `bin/unifi` (`X-API-KEY` read from its file, never passed as an argument) | `unifi get` free, every write asked first |
 | NAS (Synology DSM) | planned | DSM API or MCP, scoped account | Load, bandwidth, storage, housekeeping (every deletion asked first) |
 | Philips Hue | planned | Hue bridge local API (CLIP v2), LAN-only application key; no Home Assistant | Lights, scenes, sensors |

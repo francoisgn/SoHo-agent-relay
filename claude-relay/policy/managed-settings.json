@@ -85,6 +85,20 @@
       "Bash(gh run list *)",
       "Bash(gh run view *)",
       "Bash(gh label list *)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git branch*)",
+      "Bash(git clone *)",
+      "Bash(git fetch*)",
+      "Bash(git pull*)",
+      "Bash(git switch *)",
+      "Bash(git checkout *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(gh pr create *)",
       "Bash(ssh docker-host *)",
       "Bash(jq *)",
       "Bash(grep *)",
@@ -110,7 +124,7 @@
           },
           {
             "type": "command",
-            "command": "sh -c 'command -v python3 >/dev/null 2>&1 || exit 0; exec python3 /etc/claude-code/hooks/guard-git.py'",
+            "command": "sh -c 'command -v python3 >/dev/null 2>&1 || exit 0; exec env CLAUDE_PROJECT_DIR=/etc/claude-code python3 /etc/claude-code/hooks/guard-git.py'",
             "timeout": 10
           }
         ]

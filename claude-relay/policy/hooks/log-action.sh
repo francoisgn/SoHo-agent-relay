@@ -15,6 +15,10 @@ KEEP=${RELAY_LOG_KEEP:-5}                 # actions.jsonl.1 … .5
 # shellcheck disable=SC2016  # programme jq, pas d'expansion shell voulue
 JQ_MASK='
   def sensitive: test("(?i)(pass(wd|word)?|pwd|secret|token|api[_-]?key|apikey|authorization|cookie|credential)");
+  # Values of the secrets the relay holds, whatever their shape (names in RELAY_SECRET_NAMES, set by relay-loop).
+  def byvalue:
+    reduce ((($ENV.RELAY_SECRET_NAMES // "") | split(" ")) + ["GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"])[] as $n
+      (.; ($ENV[$n] // "") as $v | if ($v | length) >= 6 then split($v) | join("***") else . end);
   def mask:
     gsub("-----BEGIN[^-]*PRIVATE KEY-----[\\s\\S]*?-----END[^-]*PRIVATE KEY-----"; "***private-key***")
     | gsub("sk-ant-[A-Za-z0-9_-]+"; "sk-ant-***")
@@ -24,6 +28,9 @@ JQ_MASK='
     | gsub("[0-9]{8,10}:[A-Za-z0-9_-]{35}"; "***telegram-bot-token***")
     | gsub("eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]+"; "***jwt***")
     | gsub("(?<s>[Bb]earer|[Bb]asic) +[A-Za-z0-9._~+/=-]{8,}"; "\(.s) ***")
+    | gsub("(?<k>(?i:authorization)[\"'"'"']?\\s*[:=]\\s*[\"'"'"']?(?:[A-Za-z]+ +)?)[^\\s\"'"'"',&;]+"; "\(.k)***")
+    | gsub("(?<o>(^|\\s)(-u|--user)[ =]+[\"'"'"']?[^\\s:\"'"'"']+:)[^\\s\"'"'"']+"; "\(.o)***")
+    | byvalue
     | gsub("(?i)(?<k>(pass(wd|word)?|pwd|secret|token|api[_-]?key|apikey|authorization|cookie)[\"'"'"']?\\s*[:=]\\s*[\"'"'"']?)[^\\s\"'"'"',&;]+"; "\(.k)***");
   def scrub:
     walk(if type == "object" then with_entries(if (.key | sensitive) and (.value | type) == "string" then .value = "***" else . end)
