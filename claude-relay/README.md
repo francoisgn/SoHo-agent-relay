@@ -66,9 +66,9 @@ Jeton setup-token (seulement sans login complet) :
 
 | Intégration | Accès | Secret (`$RELAY_DATA/secrets/`) | Garde-fous |
 |---|---|---|---|
-| GitHub (tous les repos de l'opérateur) | `gh` + `git` en HTTPS ; jeton fine-grained « All repositories » : Contents, Pull requests, Issues en écriture, Metadata en lecture, **ni** Administration **ni** Workflows | `gh_token` → `GH_TOKEN`, git passe par `gh auth git-credential` | `guard-git` (Belayline) dans la politique managée : pas de push sur `main`/`master`/`develop`/`beta`, pas de force-push, pas de `--no-verify`, quel que soit le repo. `gh pr merge`, `gh repo delete/edit`, `gh secret`, `gh auth` refusés ; lectures `gh … list/view` libres ; push, PR, issues et `gh api` sur approbation |
+| GitHub (tous les repos de l'opérateur) | `gh` + `git` en HTTPS ; jeton fine-grained « All repositories » : Contents, Pull requests, Issues en écriture, Metadata en lecture, **ni** Administration **ni** Workflows | `gh_token` → `GH_TOKEN`, git passe par `gh auth git-credential` | `guard-git` (Belayline) dans la politique managée : pas de push sur `main`/`master`/`develop`/`beta`, pas de force-push, pas de `--no-verify`, quel que soit le repo. `gh pr merge`, `gh repo delete/edit`, `gh secret`, `gh auth` refusés ; lectures `gh … list/view` et `gh api` en lecture libres ; clone, branche, commit, push d'une branche et `gh pr create` sans confirmation (flux normal) ; `gh api` en écriture (méthode, champs, corps, mutation GraphQL) sur approbation |
 | Certificat du NAS (Let's Encrypt) | `relay-acme` : acme.sh 3.1.7 figé dans l'image (SHA-256 vérifié), DNS-01 par l'API Gandi LiveDNS (aucun port ouvert), hook `synology_dsm` vers DSM joint par son nom (`RELAY_ACME_HOSTS_ENTRY`) | `gandi_livedns_token` → `GANDI_LIVEDNS_TOKEN` (PAT limité au domaine) ou `gandi_livedns_key` → `GANDI_LIVEDNS_KEY` (clé legacy, tout le compte), `syno_acme_password` → `SYNO_ACME_PASSWORD` (administrateur DSM dédié) | acme.sh enregistre jeton et mot de passe dans sa conf : `relay-acme` les purge à chaque sortie. Écritures de zone hors ACME sur approbation |
-| UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument ni en variable) | `unifi get` libre ; toute écriture sur approbation. La clé locale n'a pas de scope : la politique est la seule limite |
+| UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument) ; aussi exportée en `UNIFI_API_KEY` comme les autres secrets | `unifi get` libre ; toute écriture sur approbation, y compris par `curl` brut avec la clé. La clé locale n'a pas de scope : la politique est la seule limite |
 
 Doc UniFi pour agents IA (point d'entrée, à donner au relais) :
 <https://developer.ui.com/network/v11.0.97/ai-gettingstarted.md> ; endpoints :
@@ -97,10 +97,13 @@ Chaque secret devient une variable d'environnement de l'agent au démarrage du c
   deny (`rm -r`, docker, sudo, secrets, config), ask (écritures UniFi, `gh api` en écriture,
   installations npm/pip), allow sans confirmation pour le travail courant (`ssh docker-host`, lecture
   `jq`/`grep`/`ls`, `/workspace`, mémoire du relais). Les hooks PreToolUse passent avant les allow :
-  `ssh docker-host '…'` reste filtré par `guard-bash.sh`.
+  `ssh docker-host '…'` reste filtré par `guard-bash.sh`, qui refuse (le relais lui-même, l'hôte, les secrets)
+  ou fait confirmer sur le téléphone (`compose down`, `prune`, suppression de volume, `rm -r` d'un dossier
+  partagé, écritures `gh api`/Gandi/UniFi par `curl`, script en ligne lisant l'environnement). Déployer, mettre à
+  jour et redémarrer les autres stacks Docker de l'hôte passe sans confirmation du hook.
 - Les règles Bash ne sont pas une frontière (`bash -c`, `/bin/rm`…) : `guard-bash.sh`
   (PreToolUse) refuse ces motifs où qu'ils apparaissent.
-- `guard-git.py` (PreToolUse, Belayline) : pas de push sur une branche protégée, pas de force-push, pas de
+- `guard-git.py` (PreToolUse, Belayline, configuration lue dans `/etc/claude-code` et jamais dans le repo de travail) : pas de push sur une branche protégée, pas de force-push, pas de
   `--no-verify`, dans tous les repos ; `guard-bash.sh` refuse aussi ce qui afficherait un jeton (`$GH_TOKEN`,
   `printenv`, `gh auth token`…).
 - `log-action.sh` (PostToolUse) : chaque action en JSONL, secrets masqués.

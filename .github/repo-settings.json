@@ -1,5 +1,5 @@
 {
-  "$comment": "Repository settings as code. No settings workflow here (docs/belayline-adoption.md): after a merge that changes this file, the operator applies it with `GH_TOKEN=<admin token> .harness/scripts/repo-settings.py --repo francoisgn/SoHo-agent-relay --apply` (without --apply: drift check). Change it by PR, never by hand in Settings. Required checks (the CI job names `pre-commit` and `secrets`) are not listed yet: CI-BUDGET.md §4. Security features (private vulnerability reporting, secret scanning, Dependabot, CodeQL default setup) are not covered by the script: see SECURITY.md.",
+  "$comment": "Repository settings as code. No settings workflow here (docs/belayline-adoption.md): after a merge that changes this file, the operator applies it with `GH_TOKEN=<admin token> .harness/scripts/repo-settings.py --repo francoisgn/SoHo-agent-relay --apply` (without --apply: drift check). Change it by PR, never by hand in Settings. Required checks: the CI job names `pre-commit` and `secrets` (a pull request opened with GITHUB_TOKEN, such as the pre-commit autoupdate one, does not trigger CI: close and reopen it to run the checks). Security features (private vulnerability reporting, secret scanning, Dependabot, CodeQL default setup) are not covered by the script: see SECURITY.md.",
   "repository": {
     "description": "Always-on Claude Code agent in a hardened container on a home NAS, driven from your phone (Remote Control), with guardrails outside the model: managed policy, guard hooks, audit log, PR-only GitHub.",
     "delete_branch_on_merge": true,
@@ -54,6 +54,20 @@
             "require_code_owner_review": false,
             "require_last_push_approval": false,
             "required_review_thread_resolution": true
+          }
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": false,
+            "required_status_checks": [
+              {
+                "context": "pre-commit"
+              },
+              {
+                "context": "secrets"
+              }
+            ]
           }
         }
       ]

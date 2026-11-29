@@ -40,7 +40,7 @@ pull=0
 
 ssh "$HOST" "mkdir -p '$REMOTE_DIR/config'" && ok "remote dir $REMOTE_DIR"
 put "$HERE/docker-compose.yml" "$REMOTE_DIR/docker-compose.yml" && ok "docker-compose.yml copied"
-put "$HERE/.env" "$REMOTE_DIR/.env" && ok ".env copied"
+[ ! -f "$HERE/.env" ] || { put "$HERE/.env" "$REMOTE_DIR/.env" && ok ".env copied"; }
 put "$HERE/config/configuration.yaml" "$REMOTE_DIR/config/configuration.yaml" && ok "configuration.yaml copied"
 
 # secrets.yaml : cree vide s'il n'existe pas (jamais ecrase, jamais versionne)
