@@ -38,7 +38,7 @@ purge() {
   local f
   [ -d "$STATE" ] || return 0
   while IFS= read -r -d '' f; do
-    sed -i -E '/^SAVED_(GANDI_LIVEDNS_(TOKEN|KEY)|SYNO_(USERNAME|PASSWORD|TOTP_SECRET|OTP_CODE))=/d' "$f"
+    sed -i -E '/^SAVED_(GANDI_LIVEDNS_(TOKEN|KEY)|SYNO_(USERNAME|PASSWORD|TOTP_SECRET|OTP_CODE|DEVICE_ID))=/d' "$f"
   done < <(find "$STATE" -name '*.conf' -type f -print0)
 }
 
