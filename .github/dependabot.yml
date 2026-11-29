@@ -12,6 +12,10 @@ updates:
     directories: ["/claude-relay"]
     schedule:
       interval: weekly
+    # Node 22 is the major validated on the target host (kernel 3.10): a major bump is a deliberate change.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     cooldown:
       default-days: 7
   # Compose image tags (Home Assistant).
