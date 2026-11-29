@@ -67,6 +67,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         kind, _, name = self.path.strip("/").partition("/")
         if kind not in ("export", "preview"):
             return super().do_GET()
+        # Diagram names only: no path separators or dots reach the filesystem.
+        if not re.fullmatch(r"[a-z0-9-]+", name):
+            return self.send_error(404)
         bg = "#0d1117" if name.endswith("-dark") else "#ffffff"
         if kind == "export":
             with open(os.path.join(OUT, name + ".excalidraw")) as f:
