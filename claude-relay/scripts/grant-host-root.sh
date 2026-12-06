@@ -71,13 +71,12 @@ log=$(mktemp)
 root_sh "$stage" 'sh /in/install.sh' >"$log" 2>&1 &
 pid=$!
 
+# Docker 20.10 may hold the container's output until it exits: the probe does not wait for "installed", it
+# retries sudo (refused, harmlessly, until the sudoers file is in place) and drops the flag once it works.
 probe() {
-  local n=0
-  until grep -q installed "$log" 2>/dev/null; do
-    n=$((n + 1)); [ $n -le 60 ] || return 1; sleep 1
-  done
-  ssh "$RELAY_SSH_HOST" "sudo -n /usr/local/bin/relay-root /usr/bin/id -u | grep -qx 0 \
-    && $RELAY_DOCKER version >/dev/null && touch $stage/sudo-ok"
+  ssh "$RELAY_SSH_HOST" "n=0; until sudo -n /usr/local/bin/relay-root /usr/bin/id -u 2>/dev/null | grep -qx 0; do
+      n=\$((n + 1)); [ \$n -le 45 ] || exit 1; sleep 1
+    done; $RELAY_DOCKER version >/dev/null && touch $stage/sudo-ok"
 }
 if spin "Installing, then checking that sudo (relay-root and docker) still works" probe && wait "$pid"; then
   rm -f "$log"
