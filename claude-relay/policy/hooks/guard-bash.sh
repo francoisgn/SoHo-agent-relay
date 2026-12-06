@@ -44,7 +44,7 @@ self_saw() {
 A='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*'
 O='((-[^[:space:]]+|[0-9]+[smhd]?|'"$A"'|-[a-zA-Z][[:space:]]+[^-[:space:]][^[:space:]]*)[[:space:]]+)*'
 SSH='ssh[[:space:]]+((-[^[:space:]]+|-[a-zA-Z][[:space:]]+[^-[:space:]][^[:space:]]*)[[:space:]]+)*[^-[:space:];&|"'"'"'][^[:space:];&|"'"'"']*[[:space:]]+'
-B='(^|[;&|(`"'"'"'{]|\$\(|/|(sudo|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+'"$O"'|'"$SSH"')[[:space:]]*('"$A"'[[:space:]]+)*'
+B='(^|[;&|(`"'"'"'{]|\$\(|/|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+'"$O"'|'"$SSH"')[[:space:]]*('"$A"'[[:space:]]+)*'
 E='([[:space:]"'"'"';&|)]|$)'
 # Commande Docker ou Compose, avec ou sans chemin/sudo.
 D="${B}(docker([[:space:]]+compose)?|docker-compose)[[:space:]]"
@@ -94,6 +94,12 @@ if grep -Eq "${D}[[:space:]]*(system|network|volume|builder|image|container)[[:s
 fi
 if grep -Eq "${D}[[:space:]]*(run|create)[^;&|]*(--privileged|--pid[= ]host|--net(work)?[= ]host|--userns[= ]host|--cap-add|(-v|--volume|--mount)[= ]+[^[:space:]]*(/:|(source|src)=/[,[:space:]]|docker\.sock))" <<<"$cmd"; then
   self_saw "Privileged or host-root container (escape route)"
+fi
+# Host system directories bind-mounted into a container: root writes there would skip relay-root's confirmation
+# (sudoers, /usr/local/bin). The usual time zone mounts stay allowed.
+mounts=$(sed -E 's#/etc/(localtime|timezone)([:,[:space:]"'"'"'])#/tz\2#g' <<<"$cmd")
+if grep -Eq "${D}[[:space:]]*(run|create)[^;&|]*(-v|--volume|--mount)[= ]+([^[:space:]]*(source|src)=)?[\"']?/(etc|usr|root|bin|sbin|lib[0-9]*|boot)(/[^:,[:space:]\"']*)?[:,[:space:]\"']" <<<"$mounts"; then
+  self_saw "Container mounting a host system directory (root that skips relay-root's confirmation)"
 fi
 
 # --- 3. Réseau et accès -----------------------------------------------------------------
@@ -192,6 +198,17 @@ fi
 # The audit log is read freely (weekly review), never rewritten.
 if grep -Eq "(${B}(rm|mv|truncate|shred|tee|chmod|chown|ln)${E}[^;&|]*|${B}sed[[:space:]][^;&|]*-i[^;&|]*|>[[:space:]]*[\"']?)/var/log/claude-relay" <<<"$cmd"; then
   deny "changing or deleting the audit log"
+fi
+
+# --- 6. Root on the host (relay-root, installed by scripts/grant-host-root.sh) ----------------
+# Its own root access is never changed from the relay: the wrapper, sudoers.
+if grep -Eq "sudoers|visudo" <<<"$cmd" \
+  || grep -Eq "(${B}(cp|mv|install|ln|rm|chmod|chown|chattr|tee|truncate|sed|dd)${E}[^;&|]*|>[[:space:]]*[\"']?)[^[:space:];&|]*relay-root" <<<"$cmd"; then
+  self_saw "Changing the relay's root access (relay-root, sudoers)"
+fi
+# Every root command is confirmed on the operator's phone; the refusals above still win (relay-root reboot).
+if grep -Eq "${B}relay-root${E}" <<<"$cmd"; then
+  ask "root command on the host (relay-root): check the exact command"
 fi
 
 if [ -n "$ask_reason" ]; then

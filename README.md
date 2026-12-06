@@ -97,6 +97,10 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 - Host SSH is opt-in (`scripts/grant-host-ssh.sh`, undone by `--revoke`) and widens that perimeter: the relay holds a
   key to a host account, root on the host if that account can `sudo docker`. The policy allows `ssh docker-host`
   without a prompt, so `guard-bash` and the model's own instructions are what stand in between.
+- Host root is opt-in too (`scripts/grant-host-root.sh`, undone by `--revoke`): sudoers lets the host account run
+  `/usr/local/bin/relay-root` only, which runs one command (no shell or interpreter) and logs it to syslog;
+  `guard-bash` asks the operator before every call. It is a confirmation, not a boundary: `sudo docker` is already
+  root, which is why `guard-bash` also refuses containers that mount host system directories.
 - The UniFi local API key has no scope: the policy is its only limit.
 - The audit log records what ran, not what was refused, and the container user writes it: export it to be tamper-proof.
 - `guard-bash` matches text: a container named by its id, a split word (`re""boot`) or a script written to a file
@@ -141,6 +145,9 @@ ssh -t <host> 'sudo docker exec -it claude-relay tmux attach -t relay'
   first deploy. Edit, then deploy again.
 - **Secrets**: `cp local/secrets.map.example local/secrets.map`, then `scripts/set-secret.sh --all`.
 - **Host SSH**: `scripts/grant-host-ssh.sh` (key generated in the container, Docker networks only, host key pinned).
+- **Host root** (optional, after host SSH): `scripts/grant-host-root.sh` installs `relay-root` and its sudoers line
+  through a root container that removes the line again unless `sudo` is proven to still work within 60 s (the host
+  may have no `visudo`). Every `relay-root` call is confirmed on the phone.
 - **`claude setup-token`**: only for Channels without a full login (`scripts/set-token.sh`); Remote Control refuses it.
 
 Step by step, in French: [`claude-relay/README.md`](claude-relay/README.md#mise-en-route).
@@ -160,6 +167,7 @@ Tokens and guardrails per integration, in French: [`claude-relay/README.md`](cla
 | Target | Status | How | Scope |
 |---|---|---|---|
 | Host over SSH | **wired**, opt-in | `scripts/grant-host-ssh.sh`: dedicated key, alias `docker-host` in the container | Reads and other Docker stacks (pull, up, restart) without a prompt; destructive maintenance asked first; `guard-bash` refuses self-sawing actions |
+| Host root | **wired**, opt-in | `scripts/grant-host-root.sh`: `relay-root` wrapper, one sudoers line | Every root command asked on the phone, one command at a time; self-sawing refusals still apply |
 | NAS certificate (Let's Encrypt) | **wired**, needs a domain and two secrets | `bin/relay-acme`: acme.sh, DNS-01 through Gandi LiveDNS (no open port), deployed to DSM, renewal checked daily | `status` and `renew` free; `deploy`, `issue --force` and other DNS zone writes asked first |
 | GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Branches and pull requests only, without a prompt: `guard-git` on every repository; merge, repository deletion and settings denied. The relay updates itself the same way: a pull request on this repository, merged and deployed by the operator |
 | UniFi network | **wired**, needs an API key | UniFi Network local integration API through `bin/unifi` (`X-API-KEY` read from its file, never passed as an argument) | `unifi get` free, every write asked first |

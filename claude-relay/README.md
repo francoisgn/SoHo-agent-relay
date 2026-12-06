@@ -99,7 +99,8 @@ Chaque secret devient une variable d'environnement de l'agent au démarrage du c
   `jq`/`grep`/`ls`, `/workspace`, mémoire du relais). Les hooks PreToolUse passent avant les allow :
   `ssh docker-host '…'` reste filtré par `guard-bash.sh`, qui refuse (le relais lui-même, l'hôte, les secrets)
   ou fait confirmer sur le téléphone (`compose down`, `prune`, suppression de volume, `rm -r` d'un dossier
-  partagé, écritures `gh api`/Gandi/UniFi par `curl`, script en ligne lisant l'environnement). Déployer, mettre à
+  partagé, écritures `gh api`/Gandi/UniFi par `curl`, script en ligne lisant l'environnement, toute commande root
+  par `relay-root`). Déployer, mettre à
   jour et redémarrer les autres stacks Docker de l'hôte passe sans confirmation du hook.
 - Les règles Bash ne sont pas une frontière (`bash -c`, `/bin/rm`…) : `guard-bash.sh`
   (PreToolUse) refuse ces motifs où qu'ils apparaissent.

@@ -51,6 +51,12 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
 
 - Dans le conteneur : pas de Docker, de sudo ni de montage. L'hôte se pilote uniquement
   par `ssh docker-host` (lecture libre, actions selon la règle absolue).
+- Root sur l'hôte (si `relay-root` y est installé) : `ssh docker-host 'sudo -n /usr/local/bin/relay-root <commande>'`,
+  une commande à la fois (pas de shell ni d'interpréteur : refusés par `relay-root`). Chaque appel est confirmé sur
+  le téléphone (hook `guard-bash`), même en lecture (`smbstatus`, `synoshare --enum`) : annonce d'abord l'intention
+  (quoi, pourquoi), puis lance la commande exacte. Les refus de la règle d'or s'appliquent aussi à travers
+  `relay-root`, et tu ne touches jamais à ton propre accès root (`relay-root`, sudoers). Pas de `relay-root` : root
+  indisponible, ne passe pas par un conteneur Docker pour l'obtenir.
 - Ne lis, n'affiche et ne recopie jamais un secret (jetons, mots de passe, clés,
   `~/.claude/.credentials.json`, `~/.ssh/`, `/run/relay-secrets`, `~/.claude/channels/*/.env`,
   variables d'environnement et fichiers de config des autres conteneurs). Pour lire une

@@ -7,6 +7,12 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by
+  `--revoke`) is the only file sudoers lets the relay's host account run without a password; it refuses shells and
+  interpreters, so the confirmed line is what runs, and logs each call to syslog (`claude-relay-root`).
+  `guard-bash` asks the operator on every `relay-root` call (e.g. `smbstatus`), and its self-sawing refusals apply
+  through it.
+
 - Permissions: allow without confirmation for routine work (`ssh docker-host`, `jq`/`grep`/`ls`, reads and
   writes in `/workspace`, the relay's memory). `guard-bash` still runs first on every command, deny and ask rules
   are unchanged. Installation-specific rules (host alias, LAN `curl`) belong in `local/managed-settings.d/`.
@@ -24,6 +30,10 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   name → Keychain table (`local/secrets.map`), including `cmd:` sources such as `gh auth token`.
 
 ### Security
+
+- `guard-bash`: refuses changes to the relay's own root access (`relay-root`, sudoers) and `docker run`/`create`
+  bind mounts of host system directories (`/etc`, `/usr`, `/root`, `/bin`, `/sbin`, `/lib*`, `/boot`; time zone
+  files allowed), which would give root without the confirmation.
 
 - `guard-git` reads its configuration from the policy mount (`CLAUDE_PROJECT_DIR=/etc/claude-code`), no longer from
   the repository the relay works in: a `.harness/config.json` written in `/workspace` could unprotect `main`.

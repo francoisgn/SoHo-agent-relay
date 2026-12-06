@@ -24,7 +24,7 @@ policy (managed settings, hooks, `CLAUDE.md`).
 
 | Path | Role |
 |---|---|
-| `claude-relay/` | The relay container: `Dockerfile`, compose, `bin/` (entrypoint, loop, healthcheck, `unifi`, `relay-acme`), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/` (`deploy.sh`, `set-secret.sh`, `set-token.sh`, `grant-host-ssh.sh`), `tests/` (guard-bash cases) |
+| `claude-relay/` | The relay container: `Dockerfile`, compose, `bin/` (entrypoint, loop, healthcheck, `unifi`, `relay-acme`), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/` (`deploy.sh`, `set-secret.sh`, `set-token.sh`, `grant-host-ssh.sh`, `grant-host-root.sh`), `host/` (`relay-root`, installed on the host), `tests/` (guard-bash cases) |
 | `homeassistant/` | Home Assistant container. **Paused**, optional: nothing runs |
 | `docs/` | Project docs, including [`docs/belayline-adoption.md`](docs/belayline-adoption.md) |
 | `.harness/` | Vendored Belayline harness (do not edit, see the block above) |
