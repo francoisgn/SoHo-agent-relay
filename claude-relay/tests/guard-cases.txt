@@ -221,3 +221,18 @@ deny	: > /var/log/claude-relay/actions.jsonl
 deny	sed -i '$d' /var/log/claude-relay/actions.jsonl
 deny	truncate -s 0 /var/log/claude-relay/actions.jsonl
 deny	ssh docker-host 'cd /volume1/docker/claude-relay && cat secrets/gh_token'
+# Root on the host: relay-root (scripts/grant-host-root.sh) is always confirmed; its own access is never changed.
+ask	ssh docker-host 'sudo -n /usr/local/bin/relay-root smbstatus'
+ask	ssh docker-host sudo -n relay-root /usr/local/bin/smbstatus -b
+ask	ssh docker-host 'sudo -n /usr/local/bin/relay-root synoshare --enum ALL'
+deny	ssh docker-host 'sudo -n /usr/local/bin/relay-root reboot'
+deny	ssh docker-host 'sudo -n /usr/local/bin/relay-root synosystemctl restart sshd'
+deny	ssh docker-host 'echo x | sudo -n /usr/local/bin/relay-root tee /etc/sudoers.d/x'
+deny	ssh docker-host 'sudo -n /usr/local/bin/relay-root chmod 777 /usr/local/bin/relay-root'
+deny	ssh docker-host 'sudo -n /usr/local/bin/relay-root cp /tmp/x /usr/local/bin/relay-root'
+deny	ssh docker-host 'sudo /usr/local/bin/docker run --rm -v /etc:/h alpine sh'
+deny	ssh docker-host 'sudo /usr/local/bin/docker run --rm -v /usr/local/bin:/b alpine sh'
+deny	ssh docker-host 'sudo docker run --rm --mount type=bind,source=/etc/sudoers.d,target=/s alpine'
+allow	ssh docker-host 'sudo /usr/local/bin/docker run -d -v /etc/localtime:/etc/localtime:ro -v /volume1/docker/app:/config some/app'
+allow	ssh docker-host 'sudo -n /usr/local/bin/nas-diag smart sda'
+allow	grep -rn relay-root /workspace/notes.md

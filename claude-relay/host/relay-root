@@ -1,0 +1,31 @@
+#!/bin/sh
+# relay-root: the relay's only root entry point on its host, beyond Docker.
+# Installed in /usr/local/bin by scripts/grant-host-root.sh; sudoers allows this file only (NOPASSWD), for the
+# host account the relay logs in as. The confirmation happens before the call, on the operator's phone (guard-bash
+# asks on every relay-root command); this file runs one command and leaves a trace in the host's syslog.
+#
+# Usage (from the relay): ssh docker-host 'sudo -n /usr/local/bin/relay-root <command> [args...]'
+#
+# What the operator confirms is the command line: no shell, interpreter or su, whose script (stdin, a file) would
+# not be on that line. Run commands one by one. Same idea as DSM's default sudoers (!SHELL, !SU).
+set -eu
+PATH=/usr/local/sbin:/usr/local/bin:/usr/syno/sbin:/usr/syno/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+die() {
+  printf 'ko relay-root: %s\n' "$*" >&2
+  exit 1
+}
+
+[ "$(id -u)" -eq 0 ] || die "run it through sudo -n"
+[ $# -gt 0 ] || die "usage: sudo -n /usr/local/bin/relay-root <command> [args...]"
+
+case "${1##*/}" in
+  sh | ash | bash | dash | zsh | ksh | csh | tcsh | fish | busybox | su | sudo | doas | env | nohup | xargs | \
+    script | expect | python* | perl* | ruby* | node | nodejs | php* | lua* | tclsh* | awk | gawk | mawk)
+    die "'${1##*/}' would run a script the operator did not see: run each command directly"
+    ;;
+esac
+
+logger -t claude-relay-root -p authpriv.notice -- "uid=${SUDO_UID:-?} user=${SUDO_USER:-?}: $*" 2>/dev/null || true
+exec "$@"
