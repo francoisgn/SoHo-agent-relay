@@ -63,6 +63,10 @@ pre-commit run gitleaks-history --hook-stage manual            # gitleaks over t
 - **No personal data**: no IP, hostname, domain, email, username or serial number in the repository. Machine values
   go in `.env` (gitignored) with a generic `.env.example`; personal context in `local/` (gitignored, only
   `*.example` are versioned). SSH targets are aliases from `~/.ssh/config`.
+- **Private companion repository**: whatever is specific to one installation (operator context, real secrets
+  table, SOHO guard cases, inventory, procedures, scheduled jobs) lives in the operator's private companion
+  repository, linked into the gitignored `local/` and `tests/guard-cases.local` (README, "Public repository,
+  private companion"). Never copy its content here; rewrite a generic fix without the personal values.
 - **Secrets**: macOS Keychain on the operator's Mac, or `600` files on the host outside the repository; piped, never
   passed as an argument or printed.
 - **Scripts**: bash with `set -euo pipefail`, ShellCheck clean; output in English; colours `ok` green, `warn`

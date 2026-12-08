@@ -13,7 +13,7 @@ pas la réactivité.
 | `docker-compose.yml` | oui | service unique, `mem_limit`, rootfs en lecture seule, `cap_drop: ALL`, pas de socket Docker, aucun port |
 | `bin/` | oui | `relay-entrypoint` (PID 1 → tmux), `relay-loop` (supervision, relance, renouvellement quotidien du certificat), `relay-healthcheck`, `unifi` (API UniFi locale, clé jamais exposée), `relay-acme` (certificats Let's Encrypt : acme.sh, DNS-01 Gandi, déploiement DSM ou fichiers d'une pile de l'hôte), `relay-ddns` (IP publique → enregistrements A), `relay-notify` (alertes e-mail des tâches planifiées) |
 | `policy/` | oui | monté en lecture seule sur `/etc/claude-code` : `managed-settings.json` (deny/ask, hooks), hooks, `CLAUDE.md` de base |
-| `local/` | **non** | personnel : `CLAUDE.md` (contexte opérateur → `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (allowlists). Modèles `*.example` |
+| `local/` | **non** | personnel : `CLAUDE.md` (contexte opérateur → `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (allowlists). Modèles `*.example`. Le contenu réel vit d'ordinaire dans le dépôt privé associé de l'opérateur, lié ici ([README](../README.md#public-repository-private-companion)) |
 | `.env` | **non** | hôte SSH, chemins, uid, mode. Modèle : `.env.example` |
 | `scripts/deploy.sh` | oui | copie (tar via ssh), `docker build` sur l'hôte, volumes, `up -d` du seul service |
 | `scripts/set-token.sh` | oui | trousseau macOS → `secrets/oauth_token` (600) sans affichage |
