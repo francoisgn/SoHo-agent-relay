@@ -295,7 +295,7 @@ def composition(dark):
         622,
         350,
         106,
-        "scripts/  (run on the Mac)\ndeploy.sh · set-secret.sh\nset-token.sh · grant-host-ssh.sh",
+        "scripts/  (run on the Mac)\ndeploy.sh · set-secret.sh\nset-token.sh · grant-host-ssh.sh\ngrant-host-root.sh",
         fill="green",
         size=18,
     )
@@ -351,6 +351,33 @@ def composition(dark):
     s.arrow([(800, 590), (890, 618)], start=sec, end=secrets)
     s.arrow([(980, 580), (980, 506)], start=secrets, end=cont)
     s.text(994, 530, "env vars", size=18)
+
+    # Le repo privé de l'opérateur : ce qui est propre à une installation, jamais dans le repo public.
+    s.frame(40, 840, 1250, 180, "Private companion repo")
+    s.note(475, 852, "the operator's own, not public")
+    s.note(760, 852, "names and pointers only: never a secret value", color="stop")
+    linked = s.box(
+        60,
+        896,
+        560,
+        100,
+        "operator context · secrets table (names only)\ninstallation-specific guard cases\n"
+        "→ linked into local/ and tests/guard-cases.local",
+        fill="violet",
+        size=18,
+    )
+    cloned = s.box(
+        680,
+        896,
+        560,
+        100,
+        "knowledge · inventory · procedures\nscheduled jobs run on the host\n"
+        "→ cloned into workspace/, changed by PR only",
+        fill="violet",
+        size=18,
+    )
+    s.arrow([(455, 896), (455, 362), (500, 362)], start=linked, end=loc)
+    s.arrow([(1220, 896), (1220, 820), (1280, 820), (1280, 622), (1270, 622)], start=cloned, end=work)
     return s.doc()
 
 

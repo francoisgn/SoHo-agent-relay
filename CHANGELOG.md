@@ -7,6 +7,8 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
+  operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by
   `--revoke`) is the only file sudoers lets the relay's host account run without a password; it refuses shells and
   interpreters, so the confirmed line is what runs, and logs each call to syslog (`claude-relay-root`).

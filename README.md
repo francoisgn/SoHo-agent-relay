@@ -112,7 +112,7 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/composition-dark.svg">
-  <img alt="Composition: the image and its bin/ scripts, policy/ mounted read-only, the gitignored local/ overlays, secrets going from the macOS Keychain through set-secret.sh to 600 files then environment variables, and the deploy from the Mac over SSH" src="docs/assets/composition.svg">
+  <img alt="Composition: the image and its bin/ scripts, policy/ mounted read-only, the gitignored local/ overlays, secrets going from the macOS Keychain through set-secret.sh to 600 files then environment variables, the deploy from the Mac over SSH, and the private companion repository linked into local/ and cloned into the workspace" src="docs/assets/composition.svg">
 </picture>
 
 | Piece | What it holds |
@@ -120,12 +120,37 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 | Image | `node:22-bookworm-slim` pinned by digest, Claude Code pinned by version, `gh`, acme.sh (pinned, SHA-256 checked), tmux and tini, a non-root `relay` user. Bun optional (Channels plugins) |
 | `bin/` | `relay-entrypoint` (PID 1 under tini, starts tmux), `relay-loop` (starts Claude Code, restarts it with backoff, exports secrets, daily certificate check), `relay-healthcheck`, `unifi` (API wrapper), `relay-acme` (NAS certificate) |
 | `policy/` | Mounted read-only on `/etc/claude-code`: `managed-settings.json`, the three hooks, the base `CLAUDE.md`, the procedure template for actions the relay must hand off |
-| `local/` | Gitignored overlays, only `*.example` versioned: `CLAUDE.md` (operator context, mounted read-only as `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (extra rules), `secrets.map` (names to Keychain items, never a value) |
+| `local/` | Gitignored overlays, only `*.example` versioned: `CLAUDE.md` (operator context, mounted read-only as `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (extra rules), `secrets.map` (names to Keychain items, never a value). Real values usually come from the private companion repository (see below) |
 | Secrets | Keychain → `scripts/set-secret.sh` (pipes only) → `secrets/<name>`, mode `600`, owned by the container uid → mounted read-only → `relay-loop` exports `<NAME>` at start (`gh_token` becomes `GH_TOKEN`) |
 | Deploy | `scripts/deploy.sh`, from the operator's machine: tar over SSH, `docker build` on the host (no registry), volumes prepared, `up -d` for this service only |
 
 On the host, everything lives under one directory (`RELAY_DATA`): `app/` (deployed files), `home/` (login, sessions,
 memory), `workspace/` (the only place the agent writes), `logs/`, `secrets/`. None of it is in the repository.
+
+## Public repository, private companion
+
+This repository is generic and public: image, policy, scripts, tests, nothing personal. Each installation pairs it
+with a **private companion repository**, owned by the operator, for what is specific or sensitive. The author's
+installation has one; it is private and not linked from here.
+
+| Goes here (public) | Goes in the private companion |
+|---|---|
+| Image, `policy/`, hooks, deploy and secret scripts | The operator context written into `local/CLAUDE.md` (hosts, services, rules, missions) |
+| Generic guard cases (`tests/guard-cases.txt`) | Installation-specific guard cases, linked as `claude-relay/tests/guard-cases.local` |
+| `local/secrets.map.example` | The real secrets table (names to Keychain items, never a value), linked as `claude-relay/local/secrets.map` |
+| | The relay's own life: verified API recipes, inventory of the home network, procedures, handoffs, reports |
+| | Scheduled jobs and scripts the relay runs on its host, synced from the companion's default branch |
+
+Rules that hold the split:
+
+- **Secrets never go in either repository.** The companion holds names and pointers; values stay in the Keychain
+  or in `600` files on the host.
+- The companion is private, but LAN addresses and host names are the most it carries: no public IP, no third-party
+  data.
+- The relay clones the companion into `/workspace` and changes it **by pull request only**, like any repository;
+  `local/CLAUDE.md` tells it where the companion is (`policy/CLAUDE.md`: "repo privé de vie").
+- Nothing from the companion is copied back here. A fix that is generic is rewritten without the personal values,
+  then proposed here.
 
 ## Quickstart
 
