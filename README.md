@@ -127,6 +127,31 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 On the host, everything lives under one directory (`RELAY_DATA`): `app/` (deployed files), `home/` (login, sessions,
 memory), `workspace/` (the only place the agent writes), `logs/`, `secrets/`. None of it is in the repository.
 
+## Public repository, private companion
+
+This repository is generic and public: image, policy, scripts, tests, nothing personal. Each installation pairs it
+with a **private companion repository**, owned by the operator, for what is specific or sensitive. The author's
+installation has one; it is private and not linked from here.
+
+| Goes here (public) | Goes in the private companion |
+|---|---|
+| Image, `policy/`, hooks, deploy and secret scripts | The operator context written into `local/CLAUDE.md` (hosts, services, rules, missions) |
+| Generic guard cases (`tests/guard-cases.txt`) | Installation-specific guard cases, linked as `claude-relay/tests/guard-cases.local` |
+| `local/secrets.map.example` | The real secrets table (names to Keychain items, never a value), linked as `claude-relay/local/secrets.map` |
+| | The relay's own life: verified API recipes, inventory of the home network, procedures, handoffs, reports |
+| | Scheduled jobs and scripts the relay runs on its host, synced from the companion's default branch |
+
+Rules that hold the split:
+
+- **Secrets never go in either repository.** The companion holds names and pointers; values stay in the Keychain
+  or in `600` files on the host.
+- The companion is private, but LAN addresses and host names are the most it carries: no public IP, no third-party
+  data.
+- The relay clones the companion into `/workspace` and changes it **by pull request only**, like any repository;
+  `local/CLAUDE.md` tells it where the companion is (`policy/CLAUDE.md`: "repo privé de vie").
+- Nothing from the companion is copied back here. A fix that is generic is rewritten without the personal values,
+  then proposed here.
+
 ## Quickstart
 
 From a machine with an SSH alias for the host and `bash`, `ssh`, `tar`, `jq` (the secret scripts need macOS):
