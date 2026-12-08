@@ -7,6 +7,10 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Permissions: read-only text tools allowed without a prompt (`head`, `tail`, `wc`, `cut`, `sort`, `uniq`, `tr`,
+  `sed -n`, `date`, `dig`, `openssl x509`, `cd /workspace…`) and DNS-over-HTTPS lookups (`dns.google`,
+  `cloudflare-dns.com`). In `default` mode nearly every relay command was prompted (89 of 91 in one session):
+  one pipe stage outside the allow list is enough. `guard-bash` still runs first; deny and ask rules unchanged.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

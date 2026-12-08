@@ -108,7 +108,22 @@
       "Edit(//workspace/**)",
       "Write(//workspace/**)",
       "Edit(~/.claude/projects/-workspace/memory/**)",
-      "Write(~/.claude/projects/-workspace/memory/**)"
+      "Write(~/.claude/projects/-workspace/memory/**)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(wc *)",
+      "Bash(cut *)",
+      "Bash(sort *)",
+      "Bash(uniq *)",
+      "Bash(tr *)",
+      "Bash(sed -n *)",
+      "Bash(cd /workspace*)",
+      "Bash(dig *)",
+      "Bash(openssl x509 *)",
+      "Bash(date *)",
+      "Bash(curl -s https://dns.google/resolve*)",
+      "Bash(curl -s 'https://dns.google/resolve*)",
+      "Bash(curl -s -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query*)"
     ]
   },
   "allowManagedHooksOnly": true,
