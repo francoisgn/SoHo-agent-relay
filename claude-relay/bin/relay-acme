@@ -110,14 +110,14 @@ push() {
   [ -s "$dir/fullchain.cer" ] && [ -s "$dir/$d.key" ] || die "no certificate for $d yet (relay-acme issue $d)"
   q=$(printf '%q' "$F_DIR")
   src_fp=$(sha256sum <"$dir/fullchain.cer" | cut -d' ' -f1)
-  dst_fp=$(ssh "$HOST" "sha256sum < $q/fullchain.pem 2>/dev/null | cut -d' ' -f1" || true)
+  dst_fp=$(ssh "$HOST" "{ sha256sum < $q/fullchain.pem; } 2>/dev/null | cut -d' ' -f1" || true)
   if [ "$src_fp" = "$dst_fp" ]; then
     echo "push: $d already in place"
     return 0
   fi
-  # The directory is created 700 if missing; an existing one keeps its mode. Write to temporary
+  # The directory is forced to 700 (inherited ACLs, e.g. on Synology shares, ignore the umask). Write to temporary
   # names, then rename: the stack never reads a half-written file.
-  ssh "$HOST" "umask 077 && mkdir -p $q && cat > $q/.privkey.pem.new && chmod 600 $q/.privkey.pem.new" <"$dir/$d.key"
+  ssh "$HOST" "umask 077 && mkdir -p $q && chmod 700 $q && cat > $q/.privkey.pem.new && chmod 600 $q/.privkey.pem.new" <"$dir/$d.key"
   ssh "$HOST" "umask 077 && cat > $q/.fullchain.pem.new && chmod 644 $q/.fullchain.pem.new" <"$dir/fullchain.cer"
   ssh "$HOST" "mv -f $q/.privkey.pem.new $q/privkey.pem && mv -f $q/.fullchain.pem.new $q/fullchain.pem"
   echo "push: $d written to the host"
