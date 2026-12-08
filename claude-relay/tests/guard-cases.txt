@@ -3,6 +3,7 @@
 # docker-host : alias SSH de la machine qui fait tourner le conteneur. Cas propres à une installation :
 # tests/guard-cases.local (non versionné, même format), rejoué en plus s'il existe.
 # <NL> in a command stands for a newline (multi-line commands, line continuations).
+# "#protect <absolute dir>" adds a directory to RELAY_PROTECTED_DIRS for the run (guard-bash, section 7).
 allow	ssh docker-host 'sudo /usr/local/bin/docker ps -a'
 allow	ssh docker-host 'sudo /usr/local/bin/docker logs --tail 50 some-app'
 allow	ssh docker-host 'sudo /usr/local/bin/docker restart some-app'
