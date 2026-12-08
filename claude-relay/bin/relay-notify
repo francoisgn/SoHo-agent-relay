@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# relay-notify: send a plain-text e-mail alert from the relay's scheduled jobs (no Claude involved).
+#
+#   relay-notify "<subject>" < body.txt
+#
+# SMTP through curl (no extra package). Settings (.env -> compose): RELAY_SMTP_URL
+# (smtps://<server>:465 or smtp://<server>:587, STARTTLS is then required), RELAY_SMTP_USER,
+# RELAY_MAIL_FROM, RELAY_MAIL_TO. Password: secret smtp_password (see the README, secrets) exported
+# as SMTP_PASSWORD by relay-loop; it reaches curl only through its config on stdin.
+# Not configured: the alert goes to stderr only (the caller's log) and the exit code is 0.
+{ set +x; } 2>/dev/null   # never trace (bash -x would print the password)
+set -euo pipefail
+
+die() { printf 'relay-notify: %s\n' "$*" >&2; exit 1; }
+
+[ $# -eq 1 ] || die 'usage: relay-notify "<subject>" < body'
+subject=$1
+body=$(cat)
+
+url=${RELAY_SMTP_URL:-}
+from=${RELAY_MAIL_FROM:-}
+to=${RELAY_MAIL_TO:-}
+if [ -z "$url" ] || [ -z "$from" ] || [ -z "$to" ] || [ -z "${SMTP_PASSWORD:-}" ]; then
+  printf 'relay-notify: mail not configured, alert not sent: %s\n' "$subject" >&2
+  exit 0
+fi
+case "$url" in smtps://* | smtp://*) ;; *) die "RELAY_SMTP_URL must be smtps:// or smtp://" ;; esac
+# One address each, no header injection through the settings or the subject.
+for v in "$from" "$to" "$subject"; do
+  case "$v" in *$'\n'* | *$'\r'*) die "newline in a mail header" ;; esac
+done
+
+host=${RELAY_NAME:-claude-relay}
+msg=$(mktemp)
+trap 'rm -f "$msg"' EXIT
+{
+  printf 'From: %s <%s>\r\n' "$host" "$from"
+  printf 'To: <%s>\r\n' "$to"
+  printf 'Subject: [%s] %s\r\n' "$host" "$subject"
+  printf 'Date: %s\r\n' "$(LC_ALL=C date -R)"
+  printf 'Content-Type: text/plain; charset=UTF-8\r\n'
+  printf '\r\n'
+  printf '%s\n' "$body"
+} >"$msg"
+
+# curl config syntax: double-quoted value, backslashes and quotes escaped.
+esc() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+printf 'user = "%s:%s"\n' "$(esc "${RELAY_SMTP_USER:-$from}")" "$(esc "$SMTP_PASSWORD")" |
+  curl --config - --silent --show-error --max-time 60 --ssl-reqd \
+    --url "$url" --mail-from "$from" --mail-rcpt "$to" --upload-file "$msg"

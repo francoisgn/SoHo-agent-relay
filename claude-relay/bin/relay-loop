@@ -68,18 +68,42 @@ export RELAY_SECRET_NAMES
 [ -z "${RELAY_GIT_NAME:-}" ] || git config --global user.name "$RELAY_GIT_NAME"
 [ -z "${RELAY_GIT_EMAIL:-}" ] || git config --global user.email "$RELAY_GIT_EMAIL"
 
-# Certificat du NAS (bin/relay-acme) : une vérification par jour, indépendante de Claude.
-# Premier passage 10 min après le démarrage ; journal dans /var/log/claude-relay/acme.log.
-if [ -n "${RELAY_ACME_DOMAIN:-}" ]; then
+# Scheduled jobs: plain bash, independent of Claude (no session, no model tokens). They run
+# even while Claude is down or waiting for a login. Alerts by e-mail (bin/relay-notify).
+# Certificates (bin/relay-acme): renewal then expiry check once a day, first pass 10 min after
+# start; log in /var/log/claude-relay/acme.log; a mail on every failed day.
+if [ -n "${RELAY_ACME_DOMAIN:-}" ] || [ -n "${RELAY_ACME_FILE_CERTS:-}" ]; then
   (
     sleep 600
     while true; do
-      if relay-acme renew >>/var/log/claude-relay/acme.log 2>&1; then
-        log "acme: renewal check ok for $RELAY_ACME_DOMAIN"
+      acme_log=/var/log/claude-relay/acme.log
+      start_line=$(($(wc -l <"$acme_log" 2>/dev/null || echo 0) + 1))
+      {
+        date -u +"== %FT%TZ"
+        ok=true
+        relay-acme renew || ok=false
+        relay-acme check || ok=false
+      } >>"$acme_log" 2>&1
+      if $ok; then
+        log "acme: renewal and expiry check ok"
       else
-        log "warning: acme renewal failed for $RELAY_ACME_DOMAIN (see /var/log/claude-relay/acme.log)"
+        log "warning: certificate renewal or check failed (see $acme_log)"
+        tail -n "+$start_line" "$acme_log" | tail -n 60 |
+          relay-notify "Certificate renewal or check failed" >>"$acme_log" 2>&1 || true
       fi
       sleep 86400
+    done
+  ) &
+fi
+# Public IP -> DNS (bin/relay-ddns): every RELAY_DDNS_INTERVAL seconds (default 900); it rewrites
+# only the listed A records that drift and mails on each change of state.
+if [ -n "${RELAY_DDNS_NAMES:-}" ]; then
+  (
+    sleep 120
+    while true; do
+      relay-ddns sync >>/var/log/claude-relay/ddns.log 2>&1 ||
+        log "warning: DNS check failed (see /var/log/claude-relay/ddns.log)"
+      sleep "${RELAY_DDNS_INTERVAL:-900}"
     done
   ) &
 fi

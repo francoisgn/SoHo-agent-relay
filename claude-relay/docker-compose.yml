@@ -50,6 +50,19 @@ services:
       RELAY_ACME_SYNO_USER: "${RELAY_ACME_SYNO_USER:-}"
       RELAY_ACME_SYNO_PORT: "${RELAY_ACME_SYNO_PORT:-5001}"
       RELAY_ACME_SERVER: "${RELAY_ACME_SERVER:-letsencrypt}"
+      # Certificats « fichiers » pour une pile de l'hôte : « <domaine>:<dossier>[:<conteneur>] … »
+      RELAY_ACME_FILE_CERTS: "${RELAY_ACME_FILE_CERTS:-}"
+      RELAY_ACME_HOST_DOCKER: "${RELAY_ACME_HOST_DOCKER:-sudo docker}"
+      RELAY_ACME_WARN_DAYS: "${RELAY_ACME_WARN_DAYS:-20}"
+      # IP publique -> enregistrements A (bin/relay-ddns) ; vide = désactivé
+      RELAY_DDNS_ZONE: "${RELAY_DDNS_ZONE:-}"
+      RELAY_DDNS_NAMES: "${RELAY_DDNS_NAMES:-}"
+      RELAY_DDNS_INTERVAL: "${RELAY_DDNS_INTERVAL:-900}"
+      # Alertes par e-mail des tâches planifiées (bin/relay-notify) ; mot de passe : secret smtp_password
+      RELAY_SMTP_URL: "${RELAY_SMTP_URL:-}"
+      RELAY_SMTP_USER: "${RELAY_SMTP_USER:-}"
+      RELAY_MAIL_FROM: "${RELAY_MAIL_FROM:-}"
+      RELAY_MAIL_TO: "${RELAY_MAIL_TO:-}"
 
     # Nom du NAS -> son IP LAN dans le conteneur (« nas.example.com:192.0.2.10 ») : DSM est
     # joint par son nom, donc avec vérification du certificat. Défaut inoffensif si non utilisé.
