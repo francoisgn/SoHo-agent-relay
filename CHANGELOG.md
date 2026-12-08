@@ -7,6 +7,9 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- `guard-bash`: `RELAY_PROTECTED_DIRS` (from `.env`) lists host directories the relay reads and whose programs it
+  runs but never writes (redirection, cp/mv/rm/ln, tar, chmod, `sed -i`, git, or such a command after `cd`), e.g. a
+  scheduler that only runs what is merged. 20 new guard cases.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

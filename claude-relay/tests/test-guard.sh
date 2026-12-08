@@ -12,6 +12,8 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then g=$'\e[32m'; r=$'\e[31m'; n=$'\e[0m'
 
 # Noms de secrets que relay-loop exporterait (le hook lit cette liste).
 export RELAY_SECRET_NAMES="QBT_PASSWORD UNIFI_API_KEY"
+# Protected host directories (section 7 of the hook).
+export RELAY_PROTECTED_DIRS="/srv/jobs /opt/other.d/"
 
 fail=0 total=0
 while IFS=$'\t' read -r expected command; do

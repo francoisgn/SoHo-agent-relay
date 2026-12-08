@@ -45,6 +45,8 @@ services:
       UNIFI_INSECURE: "${UNIFI_INSECURE:-true}"
       RELAY_GIT_NAME: "${RELAY_GIT_NAME:-}"
       RELAY_GIT_EMAIL: "${RELAY_GIT_EMAIL:-}"
+      # Dossiers de l'hôte en lecture/exécution seule pour le relais (guard-bash, section 7)
+      RELAY_PROTECTED_DIRS: "${RELAY_PROTECTED_DIRS:-}"
       # Certificat du NAS (bin/relay-acme) ; vide = pas de renouvellement automatique
       RELAY_ACME_DOMAIN: "${RELAY_ACME_DOMAIN:-}"
       RELAY_ACME_SYNO_USER: "${RELAY_ACME_SYNO_USER:-}"

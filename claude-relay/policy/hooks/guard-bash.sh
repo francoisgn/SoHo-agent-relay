@@ -211,6 +211,24 @@ if grep -Eq "${B}relay-root${E}" <<<"$cmd"; then
   ask "root command on the host (relay-root): check the exact command"
 fi
 
+# --- 7. Protected host directories (RELAY_PROTECTED_DIRS, set in .env) ---------------------------------------------
+# Directories on the host that the relay reads and whose programs it runs, but never writes: e.g. a scheduler that
+# only runs what is merged in a repository. Their launcher stays usable (`<dir>/current/bin/x status`); any write
+# into them (redirection, cp/mv/rm/ln, tar, chmod, sed -i, git…, or such a command after `cd <dir>`) is refused.
+# Copy out with `cat`, not `cp`. Space separated absolute paths; the value comes from the relay's environment.
+W='(cp|mv|rm|rmdir|ln|tee|touch|mkdir|chmod|chown|chgrp|chattr|truncate|install|rsync|tar|unzip|dd|patch|git)'
+for p in ${RELAY_PROTECTED_DIRS:-}; do
+  [[ $p =~ ^/[A-Za-z0-9/._-]+$ ]] || continue
+  p=${p%/}
+  q=${p//./\\.}
+  P="${q}(/|[[:space:]\"';&|)]|\$)"
+  if grep -Eq "(${B}${W}${E}[^;&|]*|${B}sed[[:space:]][^;&|]*-i[^;&|]*|>[[:space:]]*[\"']?)${P}" <<<"$cmd" \
+    || { grep -Eq "${B}cd[[:space:]]+[\"']?${P}" <<<"$cmd" \
+      && grep -Eq "${B}${W}${E}|${B}sed[[:space:]][^;&|]*-i|>[[:space:]]*[\"']?[^&/[:space:]\"']" <<<"$cmd"; }; then
+    deny "writing into $p (protected: only what is merged runs there). Change it through a pull request"
+  fi
+done
+
 if [ -n "$ask_reason" ]; then
   jq -cn --arg r "claude-relay guard asks: $ask_reason." '{
     hookSpecificOutput: {
