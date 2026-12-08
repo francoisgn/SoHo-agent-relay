@@ -31,6 +31,9 @@
 # acme.sh always records the token and password it is given (SAVED_* in account.conf and
 # <domain>.conf; no option prevents it in 3.1.x). Environment variables win over those values:
 # they are purged at the end of every run.
+# SC2029: the remote commands below are built on purpose on this side, every value quoted with %q
+# (file-wide: the directive comes before the first command).
+# shellcheck disable=SC2029
 set -euo pipefail
 
 ACME=/opt/acme.sh/acme.sh

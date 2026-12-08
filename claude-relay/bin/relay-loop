@@ -88,7 +88,8 @@ if [ -n "${RELAY_ACME_DOMAIN:-}" ] || [ -n "${RELAY_ACME_FILE_CERTS:-}" ]; then
         log "acme: renewal and expiry check ok"
       else
         log "warning: certificate renewal or check failed (see $acme_log)"
-        tail -n "+$start_line" "$acme_log" | tail -n 60 |
+        report=$(tail -n "+$start_line" "$acme_log" | tail -n 60)
+        printf '%s\n' "$report" |
           relay-notify "Certificate renewal or check failed" >>"$acme_log" 2>&1 || true
       fi
       sleep 86400
