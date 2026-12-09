@@ -12,6 +12,10 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then g=$'\e[32m'; r=$'\e[31m'; n=$'\e[0m'
 
 # Noms de secrets que relay-loop exporterait (le hook lit cette liste).
 export RELAY_SECRET_NAMES="QBT_PASSWORD UNIFI_API_KEY"
+# Protected host directories (section 7 of the hook).
+# A case file may add its own with a line "#protect <absolute dir>" (e.g. the real path, in guard-cases.local).
+RELAY_PROTECTED_DIRS="/srv/jobs /opt/other.d/ $(sed -n 's/^#protect[[:space:]]\{1,\}//p' "${cases[@]}" | tr '\n' ' ')"
+export RELAY_PROTECTED_DIRS
 
 fail=0 total=0
 while IFS=$'\t' read -r expected command; do
