@@ -31,6 +31,13 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   (`RELAY_SECRET_NAMES` lists them, `guard-bash` refuses to print them); `set-secret.sh --all` pushes a whole
   name → Keychain table (`local/secrets.map`), including `cmd:` sources such as `gh auth token`.
 
+### Fixed
+
+- Remote Control: sessions opened from the Claude app now start in auto mode. They ignored both
+  `--permission-mode auto` and the managed `defaultMode` (every transcript recorded `default`, so nearly every
+  command was prompted); `relay-loop` now passes `--settings policy/remote-control-settings.json`, which applies to
+  each spawned session (verified on a side server: `auto`).
+
 ### Security
 
 - `guard-bash`: refuses changes to the relay's own root access (`relay-root`, sudoers) and `docker run`/`create`

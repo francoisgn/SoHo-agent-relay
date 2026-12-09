@@ -93,7 +93,8 @@ Chaque secret devient une variable d'environnement de l'agent au démarrage du c
 - Conteneur = vraie frontière : non-root, rootfs en lecture seule, `no-new-privileges`,
   aucune capability, pas de socket Docker, aucun partage de données monté, aucun port.
 - `managed-settings.json` (priorité maximale, non modifiable par Claude) : mode auto (le
-  classifieur de Claude Code juge chaque action), bypass désactivé, écriture hors workspace bloquée,
+  classifieur de Claude Code juge chaque action ; pour les sessions ouvertes depuis l'app, il passe par
+  `remote-control-settings.json`, donné à `claude remote-control --settings`), bypass désactivé, écriture hors workspace bloquée,
   deny (`rm -r`, docker, sudo, secrets, config), ask (écritures UniFi, `gh api` en écriture,
   installations npm/pip), allow sans confirmation pour le travail courant (`ssh docker-host`, lecture
   `jq`/`grep`/`ls`, `/workspace`, mémoire du relais). Les hooks PreToolUse passent avant les allow :

@@ -97,6 +97,13 @@ while true; do
         continue
       fi
       cmd=(claude remote-control --name "$RELAY_NAME" --spawn same-dir --permission-mode auto)
+      # Les sessions ouvertes depuis l'app n'héritent ni de --permission-mode ni du defaultMode des
+      # managed settings (constaté : toujours « default ») ; --settings, lui, s'applique à chaque
+      # session créée. Fichier dans le montage policy, en lecture seule pour les sessions.
+      spawn_settings=/etc/claude-code/remote-control-settings.json
+      if [ -r "$spawn_settings" ]; then
+        cmd+=(--settings "$spawn_settings")
+      fi
       ;;
     channels)
       read -r -a channels <<<"$RELAY_CHANNELS"
