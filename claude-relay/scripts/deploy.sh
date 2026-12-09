@@ -27,7 +27,7 @@ if ! compgen -G 'local/managed-settings.d/*.json' >/dev/null; then
   cp local/managed-settings.d/50-local.json.example local/managed-settings.d/50-local.json
   warn "local/managed-settings.d is empty: created 50-local.json from the example"
 fi
-for f in policy/managed-settings.json local/managed-settings.d/*.json; do
+for f in policy/managed-settings.json policy/remote-control-settings.json local/managed-settings.d/*.json; do
   jq empty "$f" 2>/dev/null || die "invalid JSON: $f"
 done
 ok "local config present and valid"
