@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# relay-ddns: keep the zone's A records on the home's public IPv4 (Gandi LiveDNS), from the relay's
+# scheduled loop (bash only, no Claude, no model tokens).
+#
+#   relay-ddns check   # read only: WAN IP vs each record; exit 1 on a mismatch or an error
+#   relay-ddns sync    # same, then rewrites each mismatching record (confirmed when Claude runs it)
+#
+# Settings (.env -> compose): RELAY_DDNS_ZONE (e.g. example.org), RELAY_DDNS_NAMES (relative names,
+# space separated, e.g. "nas www"). Empty = disabled. Only these A records are ever written, and only
+# when they already exist: a missing record is reported, never created; nothing is deleted; the TTL
+# and the other records of the zone are left as they are.
+# Public IP: the UniFi gateway as seen by the local integration API (bin/unifi), i.e. the adopted
+# device whose address is a public IPv4. Public "what is my IP" resolvers are not used: from a
+# container the egress they see may not be the home's WAN. No IP, no write.
+# Gandi credentials: GANDI_LIVEDNS_TOKEN (PAT, preferred) or GANDI_LIVEDNS_KEY (legacy key), the same
+# secrets as relay-acme; they reach curl only through its config on stdin.
+# API: https://api.gandi.net/docs/livedns/ (GET/PUT /v5/livedns/domains/{fqdn}/records/{name}/{type}).
+# Alerts (relay-notify) on a change of state only: record updated, error, back to normal.
+{ set +x; } 2>/dev/null   # never trace (bash -x would print the credential)
+set -euo pipefail
+
+API=https://api.gandi.net/v5/livedns
+STATE_DIR=${RELAY_WATCH_HOME:-$HOME/.relay-watch}
+ZONE=${RELAY_DDNS_ZONE:-}
+read -r -a NAMES <<<"${RELAY_DDNS_NAMES:-}"
+
+die() { printf 'relay-ddns: %s\n' "$*" >&2; exit 2; }
+ts() { date -u +%FT%TZ; }
+
+cmd=${1:-}
+case "$cmd" in check | sync) ;; *) die "usage: relay-ddns check | sync" ;; esac
+[ -n "$ZONE" ] && [ "${#NAMES[@]}" -gt 0 ] || die "RELAY_DDNS_ZONE and RELAY_DDNS_NAMES must be set (.env)"
+[[ $ZONE =~ ^[a-z0-9.-]+$ ]] || die "invalid RELAY_DDNS_ZONE"
+[ -n "${GANDI_LIVEDNS_TOKEN:-}" ] || [ -n "${GANDI_LIVEDNS_KEY:-}" ] ||
+  die "neither GANDI_LIVEDNS_TOKEN nor GANDI_LIVEDNS_KEY is set (see the README, secrets)"
+for n in "${NAMES[@]}"; do [[ $n =~ ^[a-z0-9_-]+(\.[a-z0-9_-]+)*$|^@$ ]] || die "invalid name '$n'"; done
+
+gandi_auth() {
+  if [ -n "${GANDI_LIVEDNS_TOKEN:-}" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$GANDI_LIVEDNS_TOKEN"
+  elif [ -n "${GANDI_LIVEDNS_KEY:-}" ]; then
+    printf 'header = "Authorization: Apikey %s"\n' "$GANDI_LIVEDNS_KEY"
+  else
+    die "neither GANDI_LIVEDNS_TOKEN nor GANDI_LIVEDNS_KEY is set"
+  fi
+}
+# gandi METHOD PATH [JSON] -> body on stdout, HTTP code on the last line
+gandi() {
+  local args=(--silent --show-error --max-time 30 -X "$1" -H 'Accept: application/json'
+    -w '\n%{http_code}' "$API$2")
+  [ -z "${3:-}" ] || args+=(-H 'Content-Type: application/json' --data-binary "$3")
+  gandi_auth | curl --config - "${args[@]}"
+}
+
+is_public_v4() {
+  local ip=$1 a b
+  [[ $ip =~ ^([0-9]{1,3})\.([0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || return 1
+  a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]}
+  case "$a" in 0 | 10 | 127 | 2[2-5][0-9]) return 1 ;; esac
+  [ "$a" -eq 100 ] && [ "$b" -ge 64 ] && [ "$b" -le 127 ] && return 1   # CGNAT
+  [ "$a" -eq 169 ] && [ "$b" -eq 254 ] && return 1
+  [ "$a" -eq 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ] && return 1
+  [ "$a" -eq 192 ] && [ "$b" -eq 168 ] && return 1
+  return 0
+}
+
+wan_ip() {
+  local site ips
+  site=$(unifi get /v1/sites | jq -r '.data[0].id // empty') || return 1
+  [ -n "$site" ] || return 1
+  ips=$(unifi get "/v1/sites/$site/devices?limit=200" | jq -r '.data[].ipAddress // empty') || return 1
+  local ip found=""
+  for ip in $ips; do
+    if is_public_v4 "$ip"; then
+      [ -z "$found" ] || [ "$found" = "$ip" ] || return 1   # two public IPs: ambiguous
+      found=$ip
+    fi
+  done
+  [ -n "$found" ] && printf '%s\n' "$found"
+}
+
+# Alert once per change of state (key -> last state in $STATE_DIR).
+notify_on_change() {
+  local key=$1 st=$2 subject=$3 body=$4 f prev
+  mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+  f="$STATE_DIR/ddns-$key.state"
+  prev=$(cat "$f" 2>/dev/null || true)
+  [ "$prev" = "$st" ] && return 0
+  printf '%s\n' "$st" >"$f"
+  # First run, all fine: nothing to tell.
+  [ -z "$prev" ] && [ "$st" = ok ] && return 0
+  printf '%s\n' "$body" | relay-notify "$subject" || printf '%s relay-ddns: alert not sent\n' "$(ts)" >&2
+}
+
+rc=0
+if ! ip=$(wan_ip) || [ -z "$ip" ]; then
+  printf '%s ko  wan ip unknown (UniFi API)\n' "$(ts)"
+  notify_on_change wan error "DNS check: WAN IP unknown" \
+    "The UniFi API did not give one public IPv4 for the gateway. No DNS record was checked or changed."
+  exit 1
+fi
+notify_on_change wan ok "DNS check: WAN IP readable again ($ip)" "The UniFi API gives the WAN IP again: $ip."
+
+for n in "${NAMES[@]}"; do
+  fqdn=$([ "$n" = @ ] && echo "$ZONE" || echo "$n.$ZONE")
+  out=$(gandi GET "/domains/$ZONE/records/$n/A") || out=$'\n000'
+  code=${out##*$'\n'} body=${out%$'\n'*}
+  if [ "$code" = 404 ]; then
+    printf '%s ko  %s: no A record (never created by this job)\n' "$(ts)" "$fqdn"
+    notify_on_change "$n" missing "DNS: $fqdn has no A record" \
+      "$fqdn has no A record at Gandi. This job never creates one; WAN IP is $ip."
+    rc=1
+    continue
+  fi
+  if [ "$code" != 200 ]; then
+    printf '%s ko  %s: Gandi API HTTP %s\n' "$(ts)" "$fqdn" "$code"
+    notify_on_change "$n" "api-$code" "DNS: Gandi API error for $fqdn" "GET of the A record answered HTTP $code."
+    rc=1
+    continue
+  fi
+  cur=$(jq -r '[.rrset_values[]] | join(" ")' <<<"$body")
+  ttl=$(jq -r '.rrset_ttl // 10800' <<<"$body")
+  if [ "$cur" = "$ip" ]; then
+    # sync runs every few minutes: its log keeps only changes and errors.
+    [ "$cmd" = sync ] || printf '%s ok  %s A %s\n' "$(ts)" "$fqdn" "$ip"
+    notify_on_change "$n" ok "DNS: $fqdn back to normal" "$fqdn A $ip (TTL $ttl)."
+    continue
+  fi
+  if [ "$cmd" = check ]; then
+    printf '%s ko  %s A %s, WAN is %s\n' "$(ts)" "$fqdn" "$cur" "$ip"
+    rc=1
+    continue
+  fi
+  json=$(jq -cn --arg ip "$ip" --argjson ttl "$ttl" '{rrset_values: [$ip], rrset_ttl: $ttl}')
+  out=$(gandi PUT "/domains/$ZONE/records/$n/A" "$json") || out=$'\n000'
+  code=${out##*$'\n'}
+  case "$code" in
+    200 | 201)
+      printf '%s fix %s A %s -> %s (TTL %s)\n' "$(ts)" "$fqdn" "$cur" "$ip" "$ttl"
+      # Always tell: a changed record is worth a mail even if the previous state was "ok".
+      mkdir -p "$STATE_DIR" && printf 'ok\n' >"$STATE_DIR/ddns-$n.state"
+      printf '%s A record changed from %s to %s (TTL %s), WAN IP read on the UniFi gateway.\n' \
+        "$fqdn" "$cur" "$ip" "$ttl" | relay-notify "DNS updated: $fqdn -> $ip" || true
+      ;;
+    *)
+      printf '%s ko  %s: update to %s failed (HTTP %s)\n' "$(ts)" "$fqdn" "$ip" "$code"
+      notify_on_change "$n" "put-$code" "DNS: update of $fqdn failed" \
+        "$fqdn A is $cur, WAN IP is $ip; the PUT answered HTTP $code."
+      rc=1
+      ;;
+  esac
+done
+exit "$rc"

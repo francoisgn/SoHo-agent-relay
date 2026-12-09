@@ -7,6 +7,12 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Scheduled jobs that do not depend on Claude (plain bash in `relay-loop`, no session or model tokens):
+  `bin/relay-ddns` keeps the listed A records on the WAN IP read from the UniFi gateway (every 15 min; only
+  existing records, never created or deleted); `bin/relay-acme` also issues "file" certificates for a host stack
+  (`RELAY_ACME_FILE_CERTS`: written over SSH, container restarted when they change), and gains `push` and `check`;
+  `bin/relay-notify` mails alerts through authenticated SMTP (`curl`). New ask rules: `relay-acme push`,
+  `relay-acme issue <domain> --force`, `relay-ddns sync`.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

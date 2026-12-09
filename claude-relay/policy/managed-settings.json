@@ -70,7 +70,10 @@
       "Bash(relay-acme issue --force*)",
       "Bash(*--insecure*)",
       "Bash(curl * https://api.gandi.net/* -X *)",
-      "Bash(curl -X * https://api.gandi.net/*)"
+      "Bash(curl -X * https://api.gandi.net/*)",
+      "Bash(relay-acme issue *--force*)",
+      "Bash(relay-acme push *)",
+      "Bash(relay-ddns sync*)"
     ],
     "allow": [
       "Bash(unifi get *)",

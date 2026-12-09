@@ -1,25 +1,39 @@
 #!/usr/bin/env bash
-# Certificat Let's Encrypt d'un NAS Synology, émis et renouvelé depuis le conteneur :
-# acme.sh (figé dans l'image, /opt/acme.sh), validation DNS-01 par Gandi LiveDNS (aucun port
-# ouvert), déploiement dans DSM par son API (hook synology_dsm, administrateur dédié).
+# Let's Encrypt certificates issued and renewed from the container: acme.sh (pinned in the image,
+# /opt/acme.sh), DNS-01 through Gandi LiveDNS (no open port). Two kinds of targets:
+#   - the NAS itself (RELAY_ACME_DOMAIN): deployed to DSM through its API (synology_dsm hook,
+#     dedicated administrator);
+#   - "file" certificates (RELAY_ACME_FILE_CERTS) for a stack on the host: fullchain.pem (644) and
+#     privkey.pem (600) written over `ssh docker-host` into a directory (700) of the SSH user, then
+#     the stack's container is restarted so that it reads them (only when the files changed).
 #
-# Usage :
-#   relay-acme issue  [--force]        # émet le certificat (DNS-01), sans le déployer
-#   relay-acme deploy [--insecure]     # le pousse dans DSM ; --insecure : 1er déploiement
-#                                      # seulement, quand le certificat en place est expiré
-#   relay-acme renew  [--force]        # renouvelle si dû (30 j avant l'échéance) et redéploie
-#   relay-acme status                  # échéance et empreinte du certificat servi par DSM
+# Usage:
+#   relay-acme issue  [<domain>] [--force]  # issue (DNS-01); default <domain>: RELAY_ACME_DOMAIN
+#   relay-acme deploy [--insecure]          # push the NAS certificate to DSM; --insecure: first
+#                                           # deployment only, while the one in place has expired
+#   relay-acme push   <domain>              # file certificate: copy to the host if it differs,
+#                                           # then restart its container
+#   relay-acme renew  [--force]             # renew every certificate that is due (30 days before
+#                                           # expiry), redeploy (DSM) or push (files)
+#   relay-acme status                       # expiry and fingerprint of what is served / in place
+#   relay-acme check  [<days>]              # exit 1 if anything in place expires within <days>
+#                                           # (default RELAY_ACME_WARN_DAYS, 20)
 #
-# Réglages (.env -> compose) : RELAY_ACME_DOMAIN (vide = désactivé), RELAY_ACME_SYNO_USER,
-# RELAY_ACME_SYNO_PORT (5001), RELAY_ACME_SERVER (letsencrypt ; letsencrypt_test pour l'essai).
-# Le nom du NAS doit pointer vers son IP LAN dans le conteneur (RELAY_ACME_HOSTS_ENTRY).
-# Secrets (scripts/set-secret.sh, variables d'environnement) : GANDI_LIVEDNS_TOKEN (PAT Gandi
-# limité au domaine, recommandé) ou GANDI_LIVEDNS_KEY (clé API legacy, tout le compte), et
-# SYNO_ACME_PASSWORD.
+# Settings (.env -> compose): RELAY_ACME_DOMAIN, RELAY_ACME_SYNO_USER, RELAY_ACME_SYNO_PORT (5001),
+# RELAY_ACME_SERVER (letsencrypt; letsencrypt_test to try), RELAY_ACME_FILE_CERTS (space separated
+# "<domain>:<absolute directory on the host>[:<container>]"), RELAY_ACME_HOST_DOCKER (command that
+# runs docker on the host, default "sudo docker"). The NAS name must point to its LAN IP inside the
+# container (RELAY_ACME_HOSTS_ENTRY).
+# Secrets (set-secret.sh on the operator's workstation, environment variables): GANDI_LIVEDNS_TOKEN
+# (Gandi PAT limited to the domain, recommended) or GANDI_LIVEDNS_KEY (legacy key, whole account),
+# and SYNO_ACME_PASSWORD (DSM target only).
 #
-# acme.sh enregistre toujours le jeton et le mot de passe qu'on lui passe (SAVED_* dans
-# account.conf et <domaine>.conf ; aucune option ne l'empêche en 3.1.x). Les variables
-# d'environnement priment sur ces valeurs : on les purge donc à la fin de chaque exécution.
+# acme.sh always records the token and password it is given (SAVED_* in account.conf and
+# <domain>.conf; no option prevents it in 3.1.x). Environment variables win over those values:
+# they are purged at the end of every run.
+# SC2029: the remote commands below are built on purpose on this side, every value quoted with %q
+# (file-wide: the directive comes before the first command).
+# shellcheck disable=SC2029
 set -euo pipefail
 
 ACME=/opt/acme.sh/acme.sh
@@ -27,13 +41,18 @@ STATE=${RELAY_ACME_HOME:-$HOME/.acme-relay}
 DOMAIN=${RELAY_ACME_DOMAIN:-}
 SERVER=${RELAY_ACME_SERVER:-letsencrypt}
 PORT=${RELAY_ACME_SYNO_PORT:-5001}
+WARN_DAYS=${RELAY_ACME_WARN_DAYS:-20}
+HOST=docker-host
+read -r -a HOST_DOCKER <<<"${RELAY_ACME_HOST_DOCKER:-sudo docker}"
+read -r -a FILE_CERTS <<<"${RELAY_ACME_FILE_CERTS:-}"
 
 die() {
   printf 'relay-acme: %s\n' "$*" >&2
   exit 1
 }
+warn() { printf 'relay-acme: %s\n' "$*" >&2; }
 
-# Supprime toute valeur secrète enregistrée par acme.sh (le reste de la conf est utile).
+# Remove every secret value recorded by acme.sh (the rest of the configuration is useful).
 purge() {
   local f
   [ -d "$STATE" ] || return 0
@@ -44,11 +63,12 @@ purge() {
 
 need_dns() {
   [ -n "${GANDI_LIVEDNS_TOKEN:-}" ] || [ -n "${GANDI_LIVEDNS_KEY:-}" ] ||
-    die "neither GANDI_LIVEDNS_TOKEN nor GANDI_LIVEDNS_KEY is set (scripts/set-secret.sh gandi_livedns_token ...)"
+    die "neither GANDI_LIVEDNS_TOKEN nor GANDI_LIVEDNS_KEY is set (secret gandi_livedns_token)"
 }
 need_dsm() {
+  [ -n "$DOMAIN" ] || die "RELAY_ACME_DOMAIN is not set (.env)"
   [ -n "${RELAY_ACME_SYNO_USER:-}" ] || die "RELAY_ACME_SYNO_USER is not set (.env)"
-  [ -n "${SYNO_ACME_PASSWORD:-}" ] || die "SYNO_ACME_PASSWORD is not set (scripts/set-secret.sh syno_acme_password ...)"
+  [ -n "${SYNO_ACME_PASSWORD:-}" ] || die "SYNO_ACME_PASSWORD is not set (secret syno_acme_password)"
   export SYNO_SCHEME=https SYNO_HOSTNAME="$DOMAIN" SYNO_PORT="$PORT" \
     SYNO_USERNAME="$RELAY_ACME_SYNO_USER" SYNO_PASSWORD="$SYNO_ACME_PASSWORD" \
     SYNO_CERTIFICATE="$DOMAIN (acme)" SYNO_CREATE=1
@@ -56,9 +76,74 @@ need_dsm() {
 
 acme() { "$ACME" --home /opt/acme.sh --config-home "$STATE" --server "$SERVER" "$@"; }
 
+# File certificate entry of <domain>: sets F_DIR and F_CONTAINER, fails if <domain> is not listed.
+file_entry() {
+  local e d rest
+  for e in "${FILE_CERTS[@]}"; do
+    d=${e%%:*}
+    [ "$d" = "$1" ] || continue
+    rest=${e#*:}
+    [ "$rest" != "$e" ] || die "RELAY_ACME_FILE_CERTS: '$e' has no directory"
+    F_DIR=${rest%%:*}
+    F_CONTAINER=""
+    [ "$rest" = "$F_DIR" ] || F_CONTAINER=${rest#*:}
+    case "$F_DIR" in
+      /*/*) ;;
+      *) die "RELAY_ACME_FILE_CERTS: '$F_DIR' must be an absolute directory, not the root" ;;
+    esac
+    [[ $F_DIR =~ ^[A-Za-z0-9/._-]+$ ]] && [[ $F_DIR != *..* ]] || die "RELAY_ACME_FILE_CERTS: unsafe directory '$F_DIR'"
+    [[ $F_CONTAINER =~ ^[A-Za-z0-9._-]*$ ]] || die "RELAY_ACME_FILE_CERTS: invalid container '$F_CONTAINER'"
+    return 0
+  done
+  return 1
+}
+valid_domain() { [[ $1 =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "invalid domain '$1'"; }
+
+# acme.sh keeps RSA certificates in <state>/<domain>/ (ECC ones in <domain>_ecc/).
+cert_dir() { printf '%s/%s\n' "$STATE" "$1"; }
+
+# push <domain>: copy fullchain/key to the host when they differ, then restart the container.
+push() {
+  local d=$1 dir src_fp dst_fp q
+  file_entry "$d" || die "$d is not in RELAY_ACME_FILE_CERTS"
+  dir=$(cert_dir "$d")
+  [ -s "$dir/fullchain.cer" ] && [ -s "$dir/$d.key" ] || die "no certificate for $d yet (relay-acme issue $d)"
+  q=$(printf '%q' "$F_DIR")
+  src_fp=$(sha256sum <"$dir/fullchain.cer" | cut -d' ' -f1)
+  dst_fp=$(ssh "$HOST" "{ sha256sum < $q/fullchain.pem; } 2>/dev/null | cut -d' ' -f1" || true)
+  if [ "$src_fp" = "$dst_fp" ]; then
+    echo "push: $d already in place"
+    return 0
+  fi
+  # The directory is forced to 700 (inherited ACLs, e.g. on Synology shares, ignore the umask). Write to temporary
+  # names, then rename: the stack never reads a half-written file.
+  ssh "$HOST" "umask 077 && mkdir -p $q && chmod 700 $q && cat > $q/.privkey.pem.new && chmod 600 $q/.privkey.pem.new" <"$dir/$d.key"
+  ssh "$HOST" "umask 077 && cat > $q/.fullchain.pem.new && chmod 644 $q/.fullchain.pem.new" <"$dir/fullchain.cer"
+  ssh "$HOST" "mv -f $q/.privkey.pem.new $q/privkey.pem && mv -f $q/.fullchain.pem.new $q/fullchain.pem"
+  echo "push: $d written to the host"
+  if [ -n "$F_CONTAINER" ]; then
+    # A stack that is not running yet is not an error: it reads the files when it starts.
+    if ssh "$HOST" "${HOST_DOCKER[*]} inspect --format '{{.State.Running}}' $(printf '%q' "$F_CONTAINER")" 2>/dev/null | grep -qx true; then
+      ssh "$HOST" "${HOST_DOCKER[*]} restart $(printf '%q' "$F_CONTAINER")" >/dev/null
+      echo "push: $F_CONTAINER restarted"
+    else
+      warn "$F_CONTAINER is not running: not restarted"
+    fi
+  fi
+}
+
+# Expiry (epoch seconds) of the PEM certificate on stdin.
+enddate() { openssl x509 -noout -enddate | sed 's/^notAfter=//' | xargs -I{} date -d {} +%s; }
+
+served() {
+  echo | openssl s_client -connect "$DOMAIN:$PORT" -servername "$DOMAIN" 2>/dev/null |
+    sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p'
+}
+in_place() { ssh "$HOST" "cat $(printf '%q' "$F_DIR")/fullchain.pem" 2>/dev/null | sed -n '1,/-----END CERTIFICATE-----/p'; }
+
 cmd=${1:-}
 shift || true
-[ -n "$DOMAIN" ] || die "RELAY_ACME_DOMAIN is not set (.env)"
+[ -n "$DOMAIN" ] || [ "${#FILE_CERTS[@]}" -gt 0 ] || die "neither RELAY_ACME_DOMAIN nor RELAY_ACME_FILE_CERTS is set (.env)"
 [ -x "$ACME" ] || die "acme.sh is not in the image ($ACME)"
 mkdir -p "$STATE" && chmod 700 "$STATE"
 umask 077
@@ -66,27 +151,73 @@ trap purge EXIT
 
 case "$cmd" in
   issue)
+    d=$DOMAIN
+    if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then d=$1; shift; fi
+    [ -n "$d" ] || die "usage: relay-acme issue <domain> [--force]"
+    valid_domain "$d"
+    [ "$d" = "$DOMAIN" ] || file_entry "$d" || die "$d is neither RELAY_ACME_DOMAIN nor in RELAY_ACME_FILE_CERTS"
     need_dns
-    acme --issue --dns dns_gandi_livedns -d "$DOMAIN" --keylength 2048 "$@"
+    acme --issue --dns dns_gandi_livedns -d "$d" --keylength 2048 "$@"
     ;;
   deploy)
     need_dsm
     acme --deploy --deploy-hook synology_dsm -d "$DOMAIN" "$@"
     ;;
+  push)
+    [ $# -eq 1 ] || die "usage: relay-acme push <domain>"
+    push "$1"
+    ;;
   renew)
     need_dns
-    need_dsm
-    # Le hook de déploiement enregistré à l'émission est rejoué après un renouvellement.
-    # Code 2 d'acme.sh = pas encore dû : ce n'est pas une erreur.
     rc=0
-    acme --renew -d "$DOMAIN" "$@" || rc=$?
-    [ "$rc" -eq 2 ] && rc=0
+    # Exit code 2 of acme.sh = not due yet: not an error.
+    if [ -n "$DOMAIN" ]; then
+      # The deploy hook recorded at issue time is replayed after a renewal.
+      ( need_dsm && acme --renew -d "$DOMAIN" "$@" ) || { r=$?; [ "$r" -eq 2 ] || { warn "renewal of $DOMAIN failed ($r)"; rc=1; }; }
+    fi
+    for e in "${FILE_CERTS[@]}"; do
+      d=${e%%:*}
+      r=0
+      acme --renew -d "$d" "$@" || r=$?
+      [ "$r" -eq 0 ] || [ "$r" -eq 2 ] || { warn "renewal of $d failed ($r)"; rc=1; continue; }
+      # Also pushes when the host copy is missing or stale, renewal or not.
+      ( push "$d" ) || { warn "push of $d failed"; rc=1; }
+    done
     exit "$rc"
     ;;
   status)
     trap - EXIT
-    echo | openssl s_client -connect "$DOMAIN:$PORT" -servername "$DOMAIN" 2>/dev/null |
-      openssl x509 -noout -subject -issuer -enddate -fingerprint -sha256
+    if [ -n "$DOMAIN" ]; then
+      echo "== $DOMAIN (served by DSM on :$PORT)"
+      served | openssl x509 -noout -subject -issuer -enddate -fingerprint -sha256 || warn "nothing served"
+    fi
+    for e in "${FILE_CERTS[@]}"; do
+      d=${e%%:*}
+      file_entry "$d"
+      echo "== $d (files on the host)"
+      in_place | openssl x509 -noout -subject -issuer -enddate -fingerprint -sha256 || warn "no certificate in place"
+    done
     ;;
-  *) die "usage: relay-acme issue [--force] | deploy [--insecure] | renew [--force] | status" ;;
+  check)
+    trap - EXIT
+    days=${1:-$WARN_DAYS}
+    [[ $days =~ ^[0-9]+$ ]] || die "usage: relay-acme check [<days>]"
+    now=$(date +%s)
+    rc=0
+    report() {
+      local name=$1 end=$2 left
+      if [ -z "$end" ]; then echo "ko  $name: no certificate"; rc=1; return; fi
+      left=$(( (end - now) / 86400 ))
+      if [ "$left" -lt "$days" ]; then echo "ko  $name: expires in $left days"; rc=1
+      else echo "ok  $name: $left days left"; fi
+    }
+    [ -z "$DOMAIN" ] || report "$DOMAIN" "$(served | enddate 2>/dev/null || true)"
+    for e in "${FILE_CERTS[@]}"; do
+      d=${e%%:*}
+      file_entry "$d"
+      report "$d" "$(in_place | enddate 2>/dev/null || true)"
+    done
+    exit "$rc"
+    ;;
+  *) die "usage: relay-acme issue [<domain>] [--force] | deploy [--insecure] | push <domain> | renew [--force] | status | check [<days>]" ;;
 esac
