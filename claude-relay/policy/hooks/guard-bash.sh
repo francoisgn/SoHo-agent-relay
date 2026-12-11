@@ -188,7 +188,7 @@ fi
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then
   deny "access to SSH keys or SSH client configuration (~/.ssh)"
 fi
-if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)|\.claude/channels|\.acme-relay' <<<"$cmd"; then
+if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|\.config/gh([/[:space:]"]|$)|\.claude\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)|\.claude/channels|\.acme-relay' <<<"$cmd"; then
   deny "access to the relay's own credentials, policy, audit log or deployed files"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).

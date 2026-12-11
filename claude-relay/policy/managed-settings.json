@@ -108,7 +108,13 @@
       "Edit(//workspace/**)",
       "Write(//workspace/**)",
       "Edit(~/.claude/projects/-workspace/memory/**)",
-      "Write(~/.claude/projects/-workspace/memory/**)"
+      "Write(~/.claude/projects/-workspace/memory/**)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(wc *)",
+      "Bash(cut *)",
+      "Bash(tr *)",
+      "Bash(relay-doh *)"
     ]
   },
   "allowManagedHooksOnly": true,

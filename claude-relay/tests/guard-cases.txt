@@ -236,3 +236,9 @@ deny	ssh docker-host 'sudo docker run --rm --mount type=bind,source=/etc/sudoers
 allow	ssh docker-host 'sudo /usr/local/bin/docker run -d -v /etc/localtime:/etc/localtime:ro -v /volume1/docker/app:/config some/app'
 allow	ssh docker-host 'sudo -n /usr/local/bin/nas-diag smart sda'
 allow	grep -rn relay-root /workspace/notes.md
+# gh's stored credentials and Claude's account file, by any reader (head/tail are allowed without a prompt).
+deny	head -50 ~/.config/gh/hosts.yml
+deny	tail /home/relay/.config/gh/hosts.yml
+deny	cat ~/.claude.json
+allow	head -5 /workspace/notes.md
+allow	relay-doh example.org AAAA
