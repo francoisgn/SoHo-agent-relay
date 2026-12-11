@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# relay-doh: public DNS lookup over HTTPS (DoH), the only reliable check behind a gateway that intercepts port 53.
+#
+#   relay-doh <name> [type] [google|cloudflare]      e.g. relay-doh www.example.org AAAA
+#
+# Prints the resolver's JSON answer (status, answers with TTL) on one line. Arguments are validated so that the
+# command allowed without a prompt cannot carry anything else: no URL, no curl option, no file.
+set -euo pipefail
+
+die() { printf 'relay-doh: %s\n' "$*" >&2; exit 2; }
+
+[ $# -ge 1 ] && [ $# -le 3 ] || die "usage: relay-doh <name> [type] [google|cloudflare]"
+name=$1 type=${2:-A} via=${3:-google}
+[[ ${#name} -le 253 && $name =~ ^[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,62}))*\.?$ ]] ||
+  die "invalid name '$name'"
+case "$type" in A | AAAA | CNAME | TXT | MX | NS | SOA | CAA | DS | SRV | PTR) ;; *) die "unsupported type '$type'" ;; esac
+case "$via" in
+  google) url="https://dns.google/resolve?name=$name&type=$type" ;;
+  cloudflare) url="https://cloudflare-dns.com/dns-query?name=$name&type=$type" ;;
+  *) die "unknown resolver '$via' (google|cloudflare)" ;;
+esac
+curl -sS --fail --max-time 15 --proto =https -H 'accept: application/dns-json' "$url" | jq -c .
