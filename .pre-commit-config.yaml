@@ -35,7 +35,7 @@ repos:
 
   # Added with the Belayline harness (docs/belayline-adoption.md). Each tool is installed by pre-commit itself.
   - repo: https://github.com/AleksaC/hadolint-py
-    rev: v2.15.1
+    rev: v2.16.1
     hooks:
       - id: hadolint             # Dockerfiles (pip wheel of the official binary, no Docker needed)
 
@@ -45,13 +45,13 @@ repos:
       - id: actionlint           # GitHub Actions workflows (built by pre-commit's own Go toolchain)
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor               # workflow security: injection, unpinned actions, token scope
         args: [--offline]
 
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.1
+    rev: v0.24.2
     hooks:
       - id: markdownlint-cli2    # rules and globs in .markdownlint-cli2.jsonc (rendering breakage only)
         # Pinned Node LTS: nodeenv's "latest" picks a v27 alpha whose version string it cannot parse
