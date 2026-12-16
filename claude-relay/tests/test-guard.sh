@@ -41,6 +41,9 @@ else
   fail=$((fail + 1))
 fi
 if command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+  # Run as a pre-commit hook, git exports GIT_DIR, GIT_INDEX_FILE…: `git init` below would then re-initialise the
+  # repository being committed (from a worktree: core.bare=true in the main clone) and guard-git would read it.
+  while read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
   ws=$(mktemp -d)
   trap 'rm -rf "$ws"' EXIT
   mkdir -p "$ws/.harness"
