@@ -197,6 +197,10 @@ fi
 if grep -Eq '\.gmailctl/+(credentials|token)|\.gmailctl/+[^[:space:];&|]*[][*?]|\.gmailctl/*([[:space:]"'"'"';&|)]|$)' <<<"$cmd"; then
   deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself"
 fi
+# The real gmailctl binary skips the wrapper's mail rules (no forward, no delete): only the wrapper runs it.
+if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
+  deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
+fi
 # A write to the mailbox's filters and labels (apply, edit) or a new authorisation (init, init --reset): confirmed.
 if grep -Eq "${B}gmailctl([[:space:]]+[^;&|]*)?[[:space:]](apply|edit|init)${E}" <<<"$cmd"; then
   ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"

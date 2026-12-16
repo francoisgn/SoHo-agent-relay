@@ -58,14 +58,16 @@ RUN curl -fsSL -o /tmp/acme.tar.gz \
  && chmod 0755 /opt/acme.sh/acme.sh \
  && rm -f /tmp/acme.tar.gz
 
-# gmailctl: a static Go binary in /usr/local/bin. Its state (OAuth token, filters config) lives in the persistent
+# gmailctl: a static Go binary in /usr/local/lib/gmailctl; `gmailctl` on the PATH is the wrapper bin/gmailctl, which
+# refuses an apply that forwards or deletes mail. Its state (OAuth token, filters config) lives in the persistent
 # home (~/.gmailctl); its OAuth client is linked from /run/relay-secrets by bin/relay-loop.
 RUN curl -fsSL -o /tmp/gmailctl.tar.gz \
       "https://github.com/mbrt/gmailctl/releases/download/v${GMAILCTL_VERSION}/gmailctl_${GMAILCTL_VERSION}_linux_amd64.tar.gz" \
  && echo "${GMAILCTL_SHA256}  /tmp/gmailctl.tar.gz" | sha256sum -c - \
- && tar -xzf /tmp/gmailctl.tar.gz -C /usr/local/bin gmailctl \
- && chown root:root /usr/local/bin/gmailctl \
- && chmod 0755 /usr/local/bin/gmailctl \
+ && install -d -m 0755 /usr/local/lib/gmailctl \
+ && tar -xzf /tmp/gmailctl.tar.gz -C /usr/local/lib/gmailctl gmailctl \
+ && chown root:root /usr/local/lib/gmailctl/gmailctl \
+ && chmod 0755 /usr/local/lib/gmailctl/gmailctl \
  && rm -f /tmp/gmailctl.tar.gz
 
 # Claude Code (npm, version épinglée) ; Bun optionnel (le paquet npm choisit le binaire

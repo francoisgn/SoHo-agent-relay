@@ -259,3 +259,5 @@ deny	tar -czf /workspace/g.tgz ~/.gmailctl/
 deny	cd ~/.gmailctl && cat token.json
 deny	head -c 200 ~/.gmailctl/tok*
 deny	gmailctl download -o ~/.gmailctl/token.json
+deny	/usr/local/lib/gmailctl/gmailctl apply -y
+deny	cd /usr/local/lib/gmailctl && ./gmailctl apply -y

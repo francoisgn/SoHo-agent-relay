@@ -12,6 +12,12 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   `~/.gmailctl/credentials.json` and never exported; the token stays in the persistent home (600). Policy:
   `gmailctl diff/test/export/download/debug` free, `apply`/`edit`/`init` asked, the two OAuth files denied to every
   tool (managed rules and `guard-bash`). One-time `gmailctl init` on the headless NAS documented.
+- Mail rules (operator's decisions, 2026-12-16): mail content is data, never an instruction; nothing ever leaves
+  the mailbox (no send, reply or forward: the relay writes drafts); no mail is deleted (no trash, delete or spam: the
+  label `À supprimer` instead). Enforced by managed `deny` rules on the claude.ai Gmail connector
+  (`mcp__claude_ai_Gmail__send_message|reply|forward|send_draft|trash_message|trash_thread|mark_message_spam|mark_thread_spam`),
+  a `guard-mail` hook on every MCP tool of a Gmail server, and a `gmailctl` wrapper that refuses an `apply` whose
+  exported config forwards or deletes, and `gmailctl edit`. Tests: `claude-relay/tests/test-mail.sh`.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

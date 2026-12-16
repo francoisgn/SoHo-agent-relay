@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# gmailctl wrapper: the operator's mail rules (decisions of 2026-12-16) checked before any write to the filters.
+#   - `apply`: the config is first exported to Gmail's filter XML by the real gmailctl (the jsonnet fully evaluated),
+#     and the apply is refused if a filter forwards (forwardTo) or deletes (shouldTrash). Marking as spam is refused
+#     by gmailctl itself (Gmail filters cannot do it). An export that fails refuses too (fail closed).
+#   - `edit`: refused (it applies without this check). Edit the file, then `gmailctl diff` and `gmailctl apply -f`.
+#   - anything else: passed through unchanged.
+# The real binary is $REAL (Dockerfile). Not a security boundary: guard-bash refuses commands that name it.
+set -euo pipefail
+# Empty arrays expand as ${a[@]+"${a[@]}"}: bash 3.2 (macOS, where the tests also run) treats them as unset.
+
+REAL=/usr/local/lib/gmailctl/gmailctl
+
+ko() { printf 'gmailctl (relay): %s\n' "$*" >&2; exit 1; }
+
+# Subcommand: the first word that is not a global flag (--config takes a value; --color only as --color=X).
+sub="" globals=()
+args=("$@")
+i=0
+while [ "$i" -lt "${#args[@]}" ]; do
+  a=${args[$i]}
+  case "$a" in
+    --config) globals+=("$a" "${args[$((i + 1))]:-}"); i=$((i + 2)); continue ;;
+    --config=*) globals+=("$a") ;;
+    -*) ;;
+    *) sub=$a; break ;;
+  esac
+  i=$((i + 1))
+done
+
+case "$sub" in
+  edit) ko "'edit' applies without the relay's check: edit the config file, then 'gmailctl diff' and 'gmailctl apply -f <file>'" ;;
+  apply)
+    file=()
+    j=$((i + 1))
+    while [ "$j" -lt "${#args[@]}" ]; do
+      a=${args[$j]}
+      case "$a" in
+        -f | --filename) file=(-f "${args[$((j + 1))]:-}"); j=$((j + 1)) ;;
+        -f=* | --filename=*) file=(-f "${a#*=}") ;;
+        -f?*) file=(-f "${a#-f}") ;;
+        --config) globals+=("$a" "${args[$((j + 1))]:-}"); j=$((j + 1)) ;;
+        --config=*) globals+=("$a") ;;
+      esac
+      j=$((j + 1))
+    done
+    xml=$("$REAL" ${globals[@]+"${globals[@]}"} export --yolo ${file[@]+"${file[@]}"}) || ko "the config does not export: apply refused"
+    if grep -Eq 'name="forwardTo"' <<<"$xml"; then
+      ko "a filter forwards mail (forward): nothing leaves the mailbox. Apply refused"
+    fi
+    if grep -Eq 'name="shouldTrash"' <<<"$xml"; then
+      ko "a filter deletes mail (delete: true): label it 'À supprimer' instead. Apply refused"
+    fi
+    ;;
+esac
+exec "$REAL" "$@"

@@ -65,3 +65,9 @@ repos:
         language: system
         files: ^claude-relay/(policy/|tests/)
         pass_filenames: false
+      - id: relay-mail-tests     # mail rules: guard-mail hook and gmailctl wrapper
+        name: claude-relay mail rules
+        entry: claude-relay/tests/test-mail.sh
+        language: system
+        files: ^claude-relay/(bin/gmailctl|policy/|tests/)
+        pass_filenames: false
