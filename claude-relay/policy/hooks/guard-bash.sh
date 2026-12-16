@@ -191,6 +191,16 @@ fi
 if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)|\.claude/channels|\.acme-relay' <<<"$cmd"; then
   deny "access to the relay's own credentials, policy, audit log or deployed files"
 fi
+# Gmail (gmailctl): its OAuth client (a link to /run/relay-secrets) and its user token live in ~/.gmailctl. Only
+# gmailctl reads them: a named file, a glob in that folder or the whole folder (grep -r, tar, cd) is refused; the
+# filters config (config.jsonnet, *.libsonnet) stays readable.
+if grep -Eq '\.gmailctl/+(credentials|token)|\.gmailctl/+[^[:space:];&|]*[][*?]|\.gmailctl/*([[:space:]"'"'"';&|)]|$)' <<<"$cmd"; then
+  deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself"
+fi
+# A write to the mailbox's filters and labels (apply, edit) or a new authorisation (init, init --reset): confirmed.
+if grep -Eq "${B}gmailctl([[:space:]]+[^;&|]*)?[[:space:]](apply|edit|init)${E}" <<<"$cmd"; then
+  ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"
+fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
   deny "access to the relay's secrets on the host"

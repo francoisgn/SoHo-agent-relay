@@ -68,6 +68,7 @@ Jeton setup-token (seulement sans login complet) :
 |---|---|---|---|
 | GitHub (tous les repos de l'opérateur) | `gh` + `git` en HTTPS ; jeton fine-grained « All repositories » : Contents, Pull requests, Issues en écriture, Metadata en lecture, **ni** Administration **ni** Workflows | `gh_token` → `GH_TOKEN`, git passe par `gh auth git-credential` | `guard-git` (Belayline) dans la politique managée : pas de push sur `main`/`master`/`develop`/`beta`, pas de force-push, pas de `--no-verify`, quel que soit le repo. `gh pr merge`, `gh repo delete/edit`, `gh secret`, `gh auth` refusés ; lectures `gh … list/view` et `gh api` en lecture libres ; clone, branche, commit, push d'une branche et `gh pr create` sans confirmation (flux normal) ; `gh api` en écriture (méthode, champs, corps, mutation GraphQL) sur approbation |
 | Certificat du NAS (Let's Encrypt) | `relay-acme` : acme.sh 3.1.7 figé dans l'image (SHA-256 vérifié), DNS-01 par l'API Gandi LiveDNS (aucun port ouvert), hook `synology_dsm` vers DSM joint par son nom (`RELAY_ACME_HOSTS_ENTRY`) | `gandi_livedns_token` → `GANDI_LIVEDNS_TOKEN` (PAT limité au domaine) ou `gandi_livedns_key` → `GANDI_LIVEDNS_KEY` (clé legacy, tout le compte), `syno_acme_password` → `SYNO_ACME_PASSWORD` (administrateur DSM dédié) | acme.sh enregistre jeton et mot de passe dans sa conf : `relay-acme` les purge à chaque sortie. Écritures de zone hors ACME sur approbation |
+| Gmail (filtres et libellés de la boîte de l'opérateur) | `gmailctl` 0.13.0 figé dans l'image (SHA-256 vérifié) ; scopes OAuth `gmail.settings.basic` + `gmail.labels` uniquement ([détail](#gmail-gmailctl)) | `gmailctl_credentials` (client OAuth « Desktop app », JSON) : **pas** de variable d'environnement, lié en `~/.gmailctl/credentials.json` ; jeton `~/.gmailctl/token.json` (600) dans le home persistant | `gmailctl diff/test/export/download/debug` libres ; `apply`, `edit`, `init` sur approbation ; lire, copier ou envoyer les deux fichiers OAuth refusé (`deny` + `guard-bash`) |
 | UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument) ; aussi exportée en `UNIFI_API_KEY` comme les autres secrets | `unifi get` libre ; toute écriture sur approbation, y compris par `curl` brut avec la clé. La clé locale n'a pas de scope : la politique est la seule limite |
 
 Doc UniFi pour agents IA (point d'entrée, à donner au relais) :
@@ -87,6 +88,71 @@ scripts/set-secret.sh --all                      # pousse chaque secret ; un abs
 
 Chaque secret devient une variable d'environnement de l'agent au démarrage du conteneur (`qbt_password` →
 `QBT_PASSWORD`, `gh_token` → `GH_TOKEN`) : utilisable en argument d'une commande, jamais affichable (`guard-bash`).
+Exceptions : `oauth_token` (Claude Code) et `gmailctl_credentials` (lu par `gmailctl` seul, via un lien).
+
+### Gmail (gmailctl)
+
+**Décision de l'opérateur, 2026-12-16** (« Le relay sur le NAS doit embarquer le gmailctl pour pouvoir gérer ma
+boîte mail. ») : le relais accède à Gmail **uniquement par [gmailctl](https://github.com/mbrt/gmailctl)**, donc aux
+filtres et aux libellés. Le client OAuth vient de `/run/relay-secrets`, le jeton vit dans `~/.gmailctl/` en 600 ;
+le relais ne les affiche, ne les copie et ne les envoie jamais ailleurs ; `gmailctl apply` attend le « oui » de
+l'opérateur dans la session.
+
+Ce que le jeton permet (scopes demandés par gmailctl 0.13.0, `internal/engine/api/auth.go`) :
+
+| Scope | Permet | Ne permet pas |
+|---|---|---|
+| `https://www.googleapis.com/auth/gmail.settings.basic` | lire et modifier les filtres (et les autres réglages de base : réponse automatique, alias d'envoi, IMAP/POP…) | lire, envoyer ou supprimer un message |
+| `https://www.googleapis.com/auth/gmail.labels` | lire, créer, renommer et supprimer des libellés | lire le contenu des messages |
+
+`gmailctl` n'appelle que l'API des filtres et des libellés ; la politique (`apply` confirmé) est la limite pour le
+reste de `gmail.settings.basic`.
+
+Mise en service (une fois) :
+
+1. Client OAuth : projet Google Cloud avec l'API Gmail activée, écran de consentement avec les deux scopes ci-dessus,
+   client de type **Desktop app** (procédure affichée par `gmailctl init` sans identifiants, ou
+   [README de gmailctl](https://github.com/mbrt/gmailctl#usage)). Audience « External » laissée en *Testing* : le
+   jeton expire au bout de 7 jours ; passer l'application *In production* pour l'éviter (avertissement « application
+   non validée » au consentement, sans vérification requise pour un usage personnel).
+2. Sur le Mac, le JSON du client dans le trousseau, puis vers l'hôte (`set-secret.sh` retire les fins de ligne :
+   le JSON reste valide) :
+
+   ```sh
+   security add-generic-password -U -a claude-relay -s claude-relay-gmailctl -w   # coller le JSON du client
+   scripts/set-secret.sh gmailctl_credentials claude-relay-gmailctl              # ou une ligne dans local/secrets.map
+   scripts/deploy.sh                                                             # relance : relay-loop crée le lien
+   ```
+
+3. Autorisation sur le NAS sans navigateur. gmailctl 0.13.0 n'accepte pas de code collé : il attend la redirection
+   de Google sur un petit serveur HTTP local (`http://localhost:<port>`, `cmd/gmailctl/localcred/`), ici dans le
+   conteneur, qu'aucun port ne publie. On fixe donc le port et on rejoue la redirection depuis le conteneur.
+   Terminal 1 (reste en attente) :
+
+   ```sh
+   ssh -t <hôte> 'sudo docker exec -it claude-relay gmailctl init --port 8085'
+   ```
+
+   Ouvrir l'URL affichée dans le navigateur du Mac, choisir le compte, accepter. Google redirige vers
+   `http://localhost:8085/?state=…&code=…&scope=…` : la page échoue (rien n'écoute sur le Mac), c'est normal.
+   Copier cette URL complète depuis la barre d'adresse. Terminal 2 :
+
+   ```sh
+   ssh -t <hôte> 'sudo docker exec -it claude-relay bash'
+   # dans le conteneur : coller l'URL à l'invite (ni historique ni argument de commande)
+   read -rp 'URL: ' u && curl -fsS -K - <<<"url = \"$u\""; exit
+   ```
+
+   Le terminal 2 affiche « Successfully authenticated », le terminal 1 « Saving credential file to
+   /home/relay/.gmailctl/token.json » puis rend la main. Le code de la redirection ne sert qu'une fois.
+4. Contrôle : `ssh -t <hôte> 'sudo docker exec -it claude-relay gmailctl diff'` (pas d'erreur d'authentification) et
+   `ssh <hôte> 'sudo docker exec claude-relay stat -c "%a %N" /home/relay/.gmailctl/token.json /home/relay/.gmailctl/credentials.json'`
+   (`600` pour le jeton, un lien vers `/run/relay-secrets/gmailctl_credentials` pour le client).
+
+Jeton expiré ou révoqué : même étape 3 avec `gmailctl init --refresh-expired --port 8085`. Révoquer l'accès :
+<https://myaccount.google.com/permissions>, puis supprimer `token.json` depuis l'hôte. La config des filtres se
+versionne dans `/workspace` (repo de vie) et passe par `gmailctl diff|apply -f <fichier>` ; le `config.jsonnet`
+par défaut créé par `init` dans `~/.gmailctl` n'est qu'un modèle.
 
 ## Garde-fous
 
@@ -96,7 +162,7 @@ Chaque secret devient une variable d'environnement de l'agent au démarrage du c
   classifieur de Claude Code juge chaque action ; pour les sessions ouvertes depuis l'app, il passe par
   `remote-control-settings.json`, donné à `claude remote-control --settings`), bypass désactivé, écriture hors workspace bloquée,
   deny (`rm -r`, docker, sudo, secrets, config), ask (écritures UniFi, `gh api` en écriture,
-  installations npm/pip), allow sans confirmation pour le travail courant (`ssh docker-host`, lecture
+  `gmailctl apply/edit/init`, installations npm/pip), allow sans confirmation pour le travail courant (`ssh docker-host`, lecture
   `jq`/`grep`/`ls`, `/workspace`, mémoire du relais). Les hooks PreToolUse passent avant les allow :
   `ssh docker-host '…'` reste filtré par `guard-bash.sh`, qui refuse (le relais lui-même, l'hôte, les secrets)
   ou fait confirmer sur le téléphone (`compose down`, `prune`, suppression de volume, `rm -r` d'un dossier

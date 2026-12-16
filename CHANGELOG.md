@@ -7,6 +7,11 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Gmail through gmailctl only (operator's decision, 2026-12-16): gmailctl 0.13.0 in the image (official release,
+  SHA-256 checked); its OAuth client is the secret `gmailctl_credentials`, linked by `relay-loop` as
+  `~/.gmailctl/credentials.json` and never exported; the token stays in the persistent home (600). Policy:
+  `gmailctl diff/test/export/download/debug` free, `apply`/`edit`/`init` asked, the two OAuth files denied to every
+  tool (managed rules and `guard-bash`). One-time `gmailctl init` on the headless NAS documented.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

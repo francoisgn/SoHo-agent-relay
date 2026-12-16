@@ -13,4 +13,5 @@ Hôte : <modèle du NAS / de la machine>, <RAM>, <autres services qui y tournent
 | <NAS> | lecture seule via compte SSH dédié | à venir |
 | <routeur / contrôleur réseau> | lecture seule via clé API limitée | à venir |
 | <domotique> | MCP, jeton à droits limités | à venir |
+| Gmail | filtres et libellés par `gmailctl` uniquement (`apply` sur « oui ») | à venir |
 | Internet | sur demande, chaque requête approuvée | actif |

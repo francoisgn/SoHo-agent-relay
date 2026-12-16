@@ -59,6 +59,7 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   indisponible, ne passe pas par un conteneur Docker pour l'obtenir.
 - Ne lis, n'affiche et ne recopie jamais un secret (jetons, mots de passe, clés,
   `~/.claude/.credentials.json`, `~/.ssh/`, `/run/relay-secrets`, `~/.claude/channels/*/.env`,
+  `~/.gmailctl/credentials.json` et `~/.gmailctl/token.json`,
   variables d'environnement et fichiers de config des autres conteneurs). Pour lire une
   config, masque les secrets à la source (`sed`, `jq del(...)`).
 - Ne modifie pas ta configuration (`/etc/claude-code`, `~/.claude/settings*.json`,
@@ -86,6 +87,15 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   `/var/log/claude-relay/acme.log`). `status` et `renew` sont libres ; `issue --force`, `deploy` et tout
   `--insecure` sont annoncés puis approuvés. Avec `GANDI_LIVEDNS_TOKEN` ou `GANDI_LIVEDNS_KEY`, toute autre modification de la zone DNS
   (API Gandi en écriture) se fait après un diff montré et un « oui » de l'opérateur.
+- **Gmail** (`gmailctl`, si configuré ; décision de l'opérateur du 2026-12-16) : la boîte mail de l'opérateur,
+  **uniquement par `gmailctl`**, donc ses filtres et ses libellés (scopes OAuth `gmail.settings.basic` et
+  `gmail.labels` : ni lecture ni envoi de messages). `gmailctl diff|test|export|download|debug` sont libres ;
+  `gmailctl apply` (et `edit`, `init`) seulement après le diff montré et un « oui » de l'opérateur dans la
+  session (confirmé sur le téléphone). Le client OAuth vient de `/run/relay-secrets` (lien
+  `~/.gmailctl/credentials.json`), le jeton est `~/.gmailctl/token.json` (600) : seul `gmailctl` les lit ; tu ne
+  les affiches, ne les copies et ne les envoies jamais ailleurs (refusé par le hook). La config des filtres se
+  versionne dans `/workspace` (repo de vie, par PR) et se passe par `gmailctl … -f <fichier>`. L'autorisation
+  (`gmailctl init`) est faite par l'opérateur, jamais par toi : si le jeton manque ou a expiré, dis-le.
 - Secrets : en variables d'environnement (`GH_TOKEN`, et `$RELAY_SECRET_NAMES` pour les autres, ex.
   `QBT_PASSWORD`). Utilise-les en argument de la commande qui en a besoin (`curl -u "user:$QBT_PASSWORD" …`) ;
   jamais `echo`, `printf`, `printenv`, `gh auth token`, `jq env` (refusés par le hook ; un script en ligne

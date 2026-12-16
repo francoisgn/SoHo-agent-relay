@@ -30,6 +30,8 @@
       "Read(~/.ssh/**)",
       "Read(//run/relay-secrets/**)",
       "Read(//proc/*/environ)",
+      "Read(~/.gmailctl/credentials.json)",
+      "Read(~/.gmailctl/token.json)",
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude/settings.local.json)",
       "Edit(~/.claude/CLAUDE.md)",
@@ -53,7 +55,9 @@
       "Bash(gh release delete *)",
       "Read(~/.config/gh/**)",
       "Edit(~/.config/gh/**)",
-      "Edit(~/.gitconfig)"
+      "Edit(~/.gitconfig)",
+      "Edit(~/.gmailctl/credentials.json)",
+      "Edit(~/.gmailctl/token.json)"
     ],
     "ask": [
       "Bash(unifi post *)",
@@ -70,10 +74,19 @@
       "Bash(relay-acme issue --force*)",
       "Bash(*--insecure*)",
       "Bash(curl * https://api.gandi.net/* -X *)",
-      "Bash(curl -X * https://api.gandi.net/*)"
+      "Bash(curl -X * https://api.gandi.net/*)",
+      "Bash(gmailctl apply*)",
+      "Bash(gmailctl edit*)",
+      "Bash(gmailctl init*)"
     ],
     "allow": [
       "Bash(unifi get *)",
+      "Bash(gmailctl diff*)",
+      "Bash(gmailctl test*)",
+      "Bash(gmailctl export*)",
+      "Bash(gmailctl download*)",
+      "Bash(gmailctl debug*)",
+      "Bash(gmailctl version*)",
       "Bash(gh repo list *)",
       "Bash(gh repo view *)",
       "Bash(gh issue list *)",
