@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Links gmailctl's OAuth client into its config folder: ~/.gmailctl/credentials.json -> the secret (default
+# /run/relay-secrets/gmailctl_credentials), so a client pushed by set-secret.sh is used without a copy. Called by
+# relay-loop at start. Idempotent and silent when done; never replaces a real file (warning on stderr); does nothing
+# without the secret. The user token (~/.gmailctl/token.json, 600, written by `gmailctl init`) is not touched.
+# Usage: relay-gmailctl-link [secret file]
+set -uo pipefail
+
+secret=${1:-/run/relay-secrets/gmailctl_credentials}
+[ -r "$secret" ] && [ -s "$secret" ] || exit 0
+dir=$HOME/.gmailctl
+link=$dir/credentials.json
+if ! (umask 077 && mkdir -p "$dir") || ! chmod 700 "$dir"; then
+  echo "warning: could not create ~/.gmailctl" >&2
+  exit 1
+fi
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+  echo "warning: ~/.gmailctl/credentials.json is a regular file, left as is (remove it to use the secret)" >&2
+  exit 0
+fi
+if [ "$(readlink "$link" 2>/dev/null)" != "$secret" ]; then
+  ln -sfn "$secret" "$link" || {
+    echo "warning: could not link ~/.gmailctl/credentials.json" >&2
+    exit 1
+  }
+fi
+exit 0

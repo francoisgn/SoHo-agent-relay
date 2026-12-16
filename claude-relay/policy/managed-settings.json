@@ -38,6 +38,8 @@
       "mcp__claude_ai_Gmail__trash_thread",
       "mcp__claude_ai_Gmail__mark_message_spam",
       "mcp__claude_ai_Gmail__mark_thread_spam",
+      "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+      "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
       "Read(~/.gmailctl/credentials.json)",
       "Read(~/.gmailctl/token.json)",
       "Edit(~/.claude/settings.json)",

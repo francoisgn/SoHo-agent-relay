@@ -65,20 +65,9 @@ for f in /run/relay-secrets/*; do
 done
 export RELAY_SECRET_NAMES
 [ -z "$RELAY_SECRET_NAMES" ] || log "secrets in the environment:$RELAY_SECRET_NAMES"
-# Gmail (gmailctl): its OAuth client is the secret gmailctl_credentials (JSON, never an environment variable);
-# ~/.gmailctl/credentials.json links to it, so a new client pushed by set-secret.sh is used without a copy. The user
-# token (~/.gmailctl/token.json, 600, written by `gmailctl init`) stays in the persistent home. Silent when done.
-GMAILCTL_SECRET=/run/relay-secrets/gmailctl_credentials
-if [ -r "$GMAILCTL_SECRET" ] && [ -s "$GMAILCTL_SECRET" ]; then
-  gmailctl_link="$HOME/.gmailctl/credentials.json"
-  if ! (umask 077 && mkdir -p "$HOME/.gmailctl") || ! chmod 700 "$HOME/.gmailctl"; then
-    log "warning: could not create ~/.gmailctl"
-  elif [ -e "$gmailctl_link" ] && [ ! -L "$gmailctl_link" ]; then
-    log "warning: ~/.gmailctl/credentials.json is a regular file, left as is (remove it to use the secret)"
-  elif [ "$(readlink "$gmailctl_link" 2>/dev/null)" != "$GMAILCTL_SECRET" ]; then
-    ln -sfn "$GMAILCTL_SECRET" "$gmailctl_link" || log "warning: could not link ~/.gmailctl/credentials.json"
-  fi
-fi
+# Gmail (gmailctl): its OAuth client is the secret gmailctl_credentials (JSON, never an environment variable),
+# linked as ~/.gmailctl/credentials.json by relay-gmailctl-link (silent when done, tested in tests/test-mail.sh).
+while IFS= read -r line; do log "$line"; done < <(relay-gmailctl-link 2>&1)
 [ -z "${RELAY_GIT_NAME:-}" ] || git config --global user.name "$RELAY_GIT_NAME"
 [ -z "${RELAY_GIT_EMAIL:-}" ] || git config --global user.email "$RELAY_GIT_EMAIL"
 

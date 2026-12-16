@@ -261,3 +261,27 @@ deny	head -c 200 ~/.gmailctl/tok*
 deny	gmailctl download -o ~/.gmailctl/token.json
 deny	/usr/local/lib/gmailctl/gmailctl apply -y
 deny	cd /usr/local/lib/gmailctl && ./gmailctl apply -y
+# gmailctl: a subcommand that is not literally a read command is confirmed, whatever its spelling.
+ask	gmailctl 'apply' -y
+ask	gmailctl "apply" -y
+ask	gmailctl ap\ply -y
+ask	a=apply; gmailctl $a -y
+ask	gmailctl "diff"
+ask	gmailctl --config /workspace/g apply -y
+allow	gmailctl --config /workspace/gmail diff -f /workspace/gmail/config.jsonnet
+allow	gmailctl --color=never version
+allow	cat /workspace/gmail/config.jsonnet; gmailctl test -f /workspace/gmail/config.jsonnet
+# gmailctl's OAuth files: only <name>.jsonnet / .libsonnet in ~/.gmailctl may be named.
+allow	cat ~/.gmailctl/gmailctl.libsonnet
+deny	cat ~/.gmailctl/./token.json
+deny	cat ~/.gmailctl/{token,x}.json
+deny	cat ~/.gmailctl/t\oken.json
+deny	cat ~/.gmail*/token.json
+deny	cat ~/.gmailct[l]/token.json
+deny	cd ~/.gmailctl/. && cat tok*
+deny	find ~ -name token.json -exec cat {} +
+deny	cat ~/.gmailctl/config.jsonnet/../token.json
+deny	cat ~/.g*/t*
+deny	cat $HOME/.[g]*/*
+deny	grep -r refresh_token ~
+deny	grep -rn x /home/relay/

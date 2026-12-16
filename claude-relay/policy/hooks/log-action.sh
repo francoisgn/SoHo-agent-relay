@@ -15,10 +15,13 @@ KEEP=${RELAY_LOG_KEEP:-5}                 # actions.jsonl.1 … .5
 # shellcheck disable=SC2016  # programme jq, pas d'expansion shell voulue
 JQ_MASK='
   def sensitive: test("(?i)(pass(wd|word)?|pwd|secret|token|api[_-]?key|apikey|authorization|cookie|credential)");
-  # Values of the secrets the relay holds, whatever their shape (names in RELAY_SECRET_NAMES, set by relay-loop).
+  # Values of the secrets the relay holds, whatever their shape: environment (names in RELAY_SECRET_NAMES, set by
+  # relay-loop) and $extra (read from secret files by secret_values), each also as XML-escaped text (gmailctl export).
+  def xmlesc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\""; "&#34;") | gsub("\u0027"; "&#39;");
   def byvalue:
-    reduce ((($ENV.RELAY_SECRET_NAMES // "") | split(" ")) + ["GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"])[] as $n
-      (.; ($ENV[$n] // "") as $v | if ($v | length) >= 6 then split($v) | join("***") else . end);
+    ([(((($ENV.RELAY_SECRET_NAMES // "") | split(" ")) + ["GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"])[] | $ENV[.] // empty), $extra[]]
+     | map(select(type == "string" and length >= 6) | (., xmlesc)) | unique | sort_by(-length)) as $vals
+    | reduce $vals[] as $v (.; split($v) | join("***"));
   def mask:
     gsub("-----BEGIN[^-]*PRIVATE KEY-----[\\s\\S]*?-----END[^-]*PRIVATE KEY-----"; "***private-key***")
     | gsub("sk-ant-[A-Za-z0-9_-]+"; "sk-ant-***")
@@ -37,6 +40,20 @@ JQ_MASK='
          elif type == "string" then mask else . end);
 '
 
+# Secrets held in files rather than in the environment: gmailctl's OAuth client secret and its user token. Printed
+# as a JSON array of strings (empty if none), only into jq's arguments.
+secret_values() {
+  local files=() f
+  for f in "${RELAY_SECRETS_DIR:-/run/relay-secrets}/gmailctl_credentials" "$HOME/.gmailctl/token.json"; do
+    [ -r "$f" ] && files+=("$f")
+  done
+  if [ "${#files[@]}" -gt 0 ]; then
+    cat "${files[@]}" 2>/dev/null |
+      jq -cs '[.[] | .. | objects | (.client_secret?, .refresh_token?, .access_token?) | strings]' 2>/dev/null && return 0
+  fi
+  echo '[]'
+}
+
 rotate() {
   local i
   rm -f "$LOG.$KEEP"
@@ -49,7 +66,7 @@ rotate() {
 main() {
   local input line size
   input=$(cat)
-  line=$(jq -c --arg ts "$(date -u +%FT%TZ)" "$JQ_MASK"'{
+  line=$(jq -c --arg ts "$(date -u +%FT%TZ)" --argjson extra "$(secret_values)" "$JQ_MASK"'{
       ts: $ts,
       session: .session_id,
       event: .hook_event_name,

@@ -69,5 +69,5 @@ repos:
         name: claude-relay mail rules
         entry: claude-relay/tests/test-mail.sh
         language: system
-        files: ^claude-relay/(bin/gmailctl|policy/|tests/)
+        files: ^claude-relay/(bin/gmailctl|bin/relay-gmailctl-link|policy/|tests/)
         pass_filenames: false

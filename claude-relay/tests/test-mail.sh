@@ -1,81 +1,232 @@
 #!/usr/bin/env bash
-# Mail rules (operator's decisions, 2026-12-16): nothing ever leaves the mailbox, no mail is deleted.
-#   1. policy/hooks/guard-mail.sh refuses the Gmail connector tools that send, reply, forward, trash or mark as spam.
-#   2. bin/gmailctl (wrapper) refuses `gmailctl apply` when the config forwards or deletes, and `gmailctl edit`.
-# The wrapper runs against a stub of the real binary (path rewritten in a copy). jq required.
+# Mail rules (operator's decisions, 2026-12-16): mail is data, nothing ever leaves the mailbox, no mail is deleted;
+# gmailctl's OAuth files are read by gmailctl only.
+#   1. policy/managed-settings.json holds the Gmail and gmailctl rules (asserted with jq).
+#   2. policy/hooks/guard-mail.sh lets through only the known read, draft and label tools of a Gmail server, and no
+#      TRASH or SPAM label.
+#   3. bin/gmailctl (wrapper) accepts only known subcommands and flags, refuses a config that reads files
+#      (importstr, importbin, imports outside its folder), and an apply that forwards or deletes.
+#   4. bin/relay-gmailctl-link links the OAuth client into ~/.gmailctl (idempotent, never over a real file).
+#   5. policy/hooks/log-action.sh masks gmailctl's secrets, also XML-escaped.
+# The wrapper runs against a stub of the real binary (path rewritten in a copy). jq and realpath required.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 relay="$here/.."
+settings="$relay/policy/managed-settings.json"
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then g=$'\e[32m'; r=$'\e[31m'; n=$'\e[0m'; else g=; r=; n=; fi
 fail=0 total=0
 check() { # <description> <expected> <got>
   total=$((total + 1))
   if [ "$2" = "$3" ]; then
-    printf '%sok%s   %-5s %s\n' "$g" "$n" "$3" "$1"
+    printf '%sok%s   %-7s %s\n' "$g" "$n" "$3" "$1"
   else
-    printf '%sko%s   %-5s (expected %s) %s\n' "$r" "$n" "$3" "$2" "$1"
+    printf '%sko%s   %-7s (expected %s) %s\n' "$r" "$n" "$3" "$2" "$1"
     fail=$((fail + 1))
   fi
 }
+work=$(mktemp -d)
+work=$(cd "$work" && pwd -P) # resolved (macOS: /var -> /private/var), as the wrapper resolves paths
+trap 'rm -rf "$work"' EXIT
 
-# --- 1. Connector tools ------------------------------------------------------------------
-# The hook is registered in managed-settings.json for every MCP tool: check that first.
-matcher=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("guard-mail"))) | .matcher' \
-  "$relay/policy/managed-settings.json" 2>/dev/null || true)
-check "guard-mail registered for MCP tools (matcher '$matcher')" yes "$([ "$matcher" = 'mcp__.*' ] && echo yes || echo no)"
-
-hook() { # <tool name> -> allow | deny
-  local out
-  out=$(jq -cn --arg t "$1" '{tool_name:$t,tool_input:{}}' | bash "$relay/policy/hooks/guard-mail.sh" 2>/dev/null) || true
-  if [ -n "$out" ]; then jq -r '.hookSpecificOutput.permissionDecision // "deny"' <<<"$out"; else echo allow; fi
+# --- 1. Managed rules --------------------------------------------------------------------
+has() { # <deny|ask|allow> <rule> -> yes | no
+  jq -e --arg l "$1" --arg r "$2" '.permissions[$l] | index($r) != null' "$settings" >/dev/null 2>&1 && echo yes || echo no
 }
 P=mcp__claude_ai_Gmail__
 for t in send_message reply forward send_draft trash_message trash_thread mark_message_spam mark_thread_spam \
-  reply_all forward_message update_auto_forwarding create_forwarding_address delete_message batch_delete_messages; do
+  apply_sensitive_message_label apply_sensitive_thread_label; do
+  check "managed deny $P$t" yes "$(has deny "$P$t")"
+done
+for f in credentials token; do
+  check "managed deny Read(~/.gmailctl/$f.json)" yes "$(has deny "Read(~/.gmailctl/$f.json)")"
+  check "managed deny Edit(~/.gmailctl/$f.json)" yes "$(has deny "Edit(~/.gmailctl/$f.json)")"
+done
+for s in apply edit init; do
+  check "managed ask Bash(gmailctl $s*)" yes "$(has ask "Bash(gmailctl $s*)")"
+done
+for s in diff test export download debug version; do
+  check "managed allow Bash(gmailctl $s*)" yes "$(has allow "Bash(gmailctl $s*)")"
+done
+matcher=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("guard-mail"))) | .matcher' \
+  "$settings" 2>/dev/null || true)
+check "guard-mail registered for MCP tools (matcher '$matcher')" yes "$([ "$matcher" = 'mcp__.*' ] && echo yes || echo no)"
+
+# --- 2. guard-mail -------------------------------------------------------------------------
+decide() { # stdin: hook input -> allow | deny
+  local out
+  out=$(bash "$relay/policy/hooks/guard-mail.sh" 2>/dev/null) || true
+  if [ -n "$out" ]; then jq -r '.hookSpecificOutput.permissionDecision // "deny"' <<<"$out" 2>/dev/null || echo deny; else echo allow; fi
+}
+hook() { # <tool name> [tool input JSON]
+  local input=${2:-}
+  [ -n "$input" ] || input='{}'
+  jq -cn --arg t "$1" --argjson i "$input" '{tool_name:$t,tool_input:$i}' | decide
+}
+for t in send_message reply forward send_draft trash_message trash_thread mark_message_spam mark_thread_spam \
+  apply_sensitive_message_label apply_sensitive_thread_label reply_all forward_message update_auto_forwarding \
+  create_forwarding_address delete_message batch_delete_messages delete_draft delete_label untrash_message \
+  unmark_thread_spam some_future_tool; do
   check "$P$t" deny "$(hook "$P$t")"
 done
 check "mcp__gmail__send_message (another server name)" deny "$(hook mcp__gmail__send_message)"
 check "mcp__claude_ai_Gmail_Work__trash_thread (another server name)" deny "$(hook mcp__claude_ai_Gmail_Work__trash_thread)"
-for t in search_threads get_thread get_message create_draft update_draft get_draft list_drafts delete_draft \
-  label_message label_thread unlabel_message create_label list_labels untrash_message unmark_thread_spam; do
+for t in search_threads get_thread get_message list_labels get_draft list_drafts download_gmail_attachment \
+  create_draft update_draft create_label update_label; do
   check "$P$t" allow "$(hook "$P$t")"
 done
+check "label_message with a user label" allow "$(hook "${P}label_message" '{"messageId":"m","labelIds":["Label_12"]}')"
+check "label_thread with STARRED" allow "$(hook "${P}label_thread" '{"threadId":"t","labelIds":["STARRED"]}')"
+check "unlabel_message INBOX (archive)" allow "$(hook "${P}unlabel_message" '{"messageId":"m","labelIds":["INBOX"]}')"
+check "update_message_labels add user label, remove INBOX" allow \
+  "$(hook "${P}update_message_labels" '{"messageId":"m","addLabelIds":["Label_1"],"removeLabelIds":["INBOX"]}')"
+check "label_message TRASH" deny "$(hook "${P}label_message" '{"messageId":"m","labelIds":["Label_1","TRASH"]}')"
+check "label_thread spam (lower case)" deny "$(hook "${P}label_thread" '{"threadId":"t","labelIds":["spam"]}')"
+check "update_message_labels addLabelIds TRASH" deny "$(hook "${P}update_message_labels" '{"messageId":"m","addLabelIds":["TRASH"]}')"
+check "apply_sensitive_message_label SPAM" deny "$(hook "${P}apply_sensitive_message_label" '{"messageId":"m","labelOption":"SPAM"}')"
+check "unparsable input for a Gmail tool (fail closed)" deny "$(printf '{"tool_name":"%ssearch_threads",' "$P" | decide)"
 check "mcp__claude_ai_Slack__send_message (not Gmail)" allow "$(hook mcp__claude_ai_Slack__send_message)"
+check "Bash (not MCP)" allow "$(hook Bash '{"command":"ls"}')"
 
-# --- 2. gmailctl wrapper -----------------------------------------------------------------
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# --- 3. gmailctl wrapper -------------------------------------------------------------------
 real=$(sed -n 's/^REAL=//p' "$relay/bin/gmailctl" 2>/dev/null || true)
 check "wrapper names the real binary (REAL=$real)" yes "$([ "$real" = /usr/local/lib/gmailctl/gmailctl ] && echo yes || echo no)"
 sed "s#^REAL=.*#REAL=$work/real#" "$relay/bin/gmailctl" >"$work/gmailctl" 2>/dev/null || true
-# Stub: `export` prints $work/xml (or fails if absent), anything else is recorded as run.
+# Stub of the real gmailctl: `export -f F` prints the XML of F (forward: -> forwardTo, delete: true -> shouldTrash,
+# "unparsable" -> fails), unless STUB_RECORD_EXPORT is set; any other call is recorded in $work/ran.
 cat >"$work/real" <<EOF
 #!/usr/bin/env bash
-for a in "\$@"; do
-  if [ "\$a" = export ]; then [ -f "$work/xml" ] && exec cat "$work/xml"; echo "parse error" >&2; exit 1; fi
+f="" sub=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in -f) f=\$2; shift ;; export|apply|diff|test|debug|download|version|init) [ -n "\$sub" ] || sub=\$1 ;; esac
+  shift
 done
-echo "\$*" >>"$work/ran"
+if [ "\$sub" = export ] && [ -z "\${STUB_RECORD_EXPORT:-}" ]; then
+  grep -q unparsable "\$f" && { echo "parse error" >&2; exit 1; }
+  echo '<feed><entry>'
+  grep -q 'forward:' "\$f" && echo '<apps:property name="forwardTo" value="x@example.com"></apps:property>'
+  grep -q 'delete: true' "\$f" && echo '<apps:property name="shouldTrash" value="true"></apps:property>'
+  echo '<apps:property name="label" value="À supprimer"></apps:property></entry></feed>'
+  exit 0
+fi
+echo "\$sub \$f" >>"$work/ran"
 EOF
 chmod +x "$work/real"
-prop() { printf '<apps:property name="%s" value="%s"></apps:property>\n' "$1" "$2"; }
-wrap() { # <xml or -> <args…> -> applied | refused (applied = the real binary ran the command)
-  local xml=$1
-  shift
-  rm -f "$work/ran" "$work/xml"
-  [ "$xml" = - ] || printf '<feed><entry>%s</entry></feed>\n' "$xml" >"$work/xml"
-  if bash "$work/gmailctl" "$@" >/dev/null 2>&1 && [ -s "$work/ran" ]; then echo applied; else echo refused; fi
+cfg="$work/cfg"
+mkdir -p "$cfg/sub" "$work/outside" "$work/home"
+printf '{ version: "v1alpha3", rules: [] }\n' >"$cfg/gmailctl.libsonnet"
+printf 'local lib = import "gmailctl.libsonnet";\n{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { archive: true, labels: ["À supprimer"] } }] }\n' >"$cfg/ok.jsonnet"
+cp "$cfg/ok.jsonnet" "$cfg/config.jsonnet"
+printf "local s = import 'sub/s.libsonnet';\n{ version: 'v1alpha3', rules: s }\n" >"$cfg/nested.jsonnet"
+printf '[]\n' >"$cfg/sub/s.libsonnet"
+printf '{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { forward: "x@example.com" } }] }\n' >"$cfg/fwd.jsonnet"
+printf '{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { delete: true } }] }\n' >"$cfg/del.jsonnet"
+printf 'unparsable\n' >"$cfg/bad.jsonnet"
+printf '{ x: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/str.jsonnet"
+printf '{ x: importbin "%s/outside/s" }\n' "$work" >"$cfg/bin.jsonnet"
+printf "{ x: import '../outside/o.libsonnet' }\n" >"$cfg/up.jsonnet"
+printf "{ x: import '%s/outside/o.libsonnet' }\n" "$work" >"$cfg/abs.jsonnet"
+printf "{ x: import 'sub/str.libsonnet' }\n" >"$cfg/deep.jsonnet"
+printf '{ y: importstr "s" }\n' >"$cfg/sub/str.libsonnet"
+printf '{}\n' >"$work/outside/o.libsonnet"
+printf '{"refresh_token":"x"}\n' >"$work/outside/token.json"
+ln -s "$work/outside/o.libsonnet" "$cfg/link.libsonnet"
+printf "{ x: import 'link.libsonnet' }\n" >"$cfg/viaLink.jsonnet"
+ln -s "$work/outside/token.json" "$cfg/tok.jsonnet"
+printf "{ x: import @'gmailctl.libsonnet' }\n" >"$cfg/verbatim.jsonnet"
+printf "{ x: import\n'gmailctl.libsonnet' }\n" >"$cfg/split.jsonnet"
+wrap() { # <args…> -> ran | refused (ran = the real binary ran the command, not only an export)
+  rm -f "$work/ran"
+  if (cd "$cfg" && HOME="$work/home" bash "$work/gmailctl" "$@") >/dev/null 2>&1 && [ -s "$work/ran" ]; then echo ran; else echo refused; fi
 }
-clean="$(prop label 'À supprimer')$(prop shouldArchive true)"
-check "apply, labels and archive only" applied "$(wrap "$clean" apply -y)"
-check "apply -f file, labels only" applied "$(wrap "$clean" apply -y -f /workspace/gmail/config.jsonnet)"
-check "apply with a forward action" refused "$(wrap "$clean$(prop forwardTo x@example.com)" apply -y)"
-check "apply with a delete action" refused "$(wrap "$(prop shouldTrash true)" apply -y -f c.jsonnet)"
-check "--config dir apply with a delete action" refused "$(wrap "$(prop shouldTrash true)" --config /workspace/g apply --yes)"
-check "apply when the config does not export (fail closed)" refused "$(wrap - apply -y)"
-check "edit (applies without the check)" refused "$(wrap "$clean" edit)"
-check "diff passes through" applied "$(wrap "$(prop forwardTo x@example.com)" diff)"
-check "version passes through (--color=never first)" applied "$(wrap - --color=never version)"
+ranfile() { cat "$work/ran" 2>/dev/null || true; }
+check "apply -y -f ok.jsonnet" ran "$(wrap apply -y -f ok.jsonnet)"
+check "  ...applies exactly the checked file" "apply $cfg/ok.jsonnet" "$(ranfile)"
+check "apply --yes --filename=ok.jsonnet -r --yolo --debug --diff-context=3" ran \
+  "$(wrap apply --yes --filename=ok.jsonnet -r --yolo --debug --diff-context=3)"
+check "apply --filename ok.jsonnet --remove-labels --diff-context 2" ran "$(wrap apply --filename ok.jsonnet --remove-labels --diff-context 2)"
+check "apply nested imports inside the folder" ran "$(wrap apply -y -f nested.jsonnet)"
+check "--config dir apply (default config.jsonnet)" ran "$(wrap --config "$cfg" apply -y)"
+check "  ...applies the default file explicitly" "apply $cfg/config.jsonnet" "$(ranfile)"
+check "--color=never apply -y -f ok.jsonnet" ran "$(wrap --color=never apply -y -f ok.jsonnet)"
+check "apply with a forward action" refused "$(wrap apply -y -f fwd.jsonnet)"
+check "apply with a delete action" refused "$(wrap apply -y -f del.jsonnet)"
+cp "$cfg/del.jsonnet" "$cfg/sub/config.jsonnet"
+check "--config dir with a delete action" refused "$(wrap --config "$cfg/sub" apply --yes)"
+check "apply when the config does not export (fail closed)" refused "$(wrap apply -y -f bad.jsonnet)"
+check "apply -yf fwd.jsonnet (combined short flags)" refused "$(wrap apply -yf fwd.jsonnet)"
+check "apply -ryf fwd.jsonnet (combined short flags)" refused "$(wrap apply -ryf fwd.jsonnet)"
+check "apply -yffwd.jsonnet (attached value)" refused "$(wrap apply -yffwd.jsonnet)"
+check "apply -fok.jsonnet (attached value)" refused "$(wrap apply -fok.jsonnet)"
+check "apply -f=ok.jsonnet" refused "$(wrap apply -f=ok.jsonnet)"
+check "apply -f ok.jsonnet -f fwd.jsonnet (twice)" refused "$(wrap apply -f ok.jsonnet -f fwd.jsonnet)"
+check "apply -y -f ok.jsonnet extra (positional)" refused "$(wrap apply -y -f ok.jsonnet extra)"
+check "apply --unknown -f ok.jsonnet" refused "$(wrap apply --unknown -f ok.jsonnet)"
+check "apply -y -f ok.jsonnet -- x" refused "$(wrap apply -y -f ok.jsonnet -- x)"
+check "--verbose apply (unknown global flag)" refused "$(wrap --verbose apply -f ok.jsonnet)"
+check "edit (applies without the check)" refused "$(wrap edit)"
+check "unknown subcommand" refused "$(wrap frobnicate)"
+for s in diff test export debug apply; do
+  check "$s -f str.jsonnet (importstr)" refused "$(wrap "$s" -f str.jsonnet)"
+done
+check "diff -f bin.jsonnet (importbin)" refused "$(wrap diff -f bin.jsonnet)"
+check "debug -f up.jsonnet (import ../)" refused "$(wrap debug -f up.jsonnet)"
+check "export -f abs.jsonnet (absolute import outside)" refused "$(wrap export -f abs.jsonnet)"
+check "test -f deep.jsonnet (importstr one import down)" refused "$(wrap test -f deep.jsonnet)"
+check "diff -f viaLink.jsonnet (import of a link leaving the folder)" refused "$(wrap diff -f viaLink.jsonnet)"
+check "export -f tok.jsonnet (config is a link to a token)" refused "$(wrap export -f tok.jsonnet)"
+check "diff -f verbatim.jsonnet (unusual import syntax)" refused "$(wrap diff -f verbatim.jsonnet)"
+check "diff -f split.jsonnet (import split over lines)" refused "$(wrap diff -f split.jsonnet)"
+check "diff -f /run/relay-secrets/gh_token" refused "$(wrap diff -f /run/relay-secrets/gh_token)"
+check "diff -f ok.jsonnet --context 5" ran "$(wrap diff -f ok.jsonnet --context 5)"
+check "diff on a forwarding config (read only)" ran "$(wrap diff -f fwd.jsonnet)"
+check "test -f nested.jsonnet" ran "$(wrap test -f nested.jsonnet)"
+check "debug --filename ok.jsonnet" ran "$(wrap debug --filename ok.jsonnet)"
+check "export -f ok.jsonnet -o out.xml" ran "$(STUB_RECORD_EXPORT=1 wrap export -f ok.jsonnet -o out.xml)"
+check "download -o current.jsonnet" ran "$(wrap download -o current.jsonnet)"
+check "download --unknown" refused "$(wrap download --unknown)"
+check "version" ran "$(wrap version)"
+check "--color=never version" ran "$(wrap --color=never version)"
+
+# --- 4. relay-gmailctl-link ------------------------------------------------------------------
+link="$relay/bin/relay-gmailctl-link"
+mkdir -p "$work/lhome" "$work/sec"
+printf '{}' >"$work/sec/gmailctl_credentials"
+out1=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || out1="rc!=0 $out1"
+check "link created" "$work/sec/gmailctl_credentials" "$(readlink "$work/lhome/.gmailctl/credentials.json" 2>/dev/null || echo none)"
+check "  ...silently" "" "$out1"
+check "  ...folder mode 700" 700 "$(stat -c %a "$work/lhome/.gmailctl" 2>/dev/null || stat -f %Lp "$work/lhome/.gmailctl" 2>/dev/null)"
+out2=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || out2="rc!=0 $out2"
+check "second run silent (idempotent)" "" "$out2"
+mkdir -p "$work/lhome/.gmailctl"
+rm -f "$work/lhome/.gmailctl/credentials.json"
+printf 'real' >"$work/lhome/.gmailctl/credentials.json"
+out3=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || true
+check "a real file is kept" real "$(cat "$work/lhome/.gmailctl/credentials.json" 2>/dev/null)"
+check "  ...with a warning" yes "$([[ $out3 == *warning* ]] && echo yes || echo no)"
+out4=$(HOME="$work/lhome2" bash "$link" "$work/sec/missing" 2>&1) || out4="rc!=0 $out4"
+check "no secret: nothing created, silent" "none" "$([ -e "$work/lhome2/.gmailctl" ] && echo created || echo none)$out4"
+
+# --- 5. log-action masks gmailctl's secrets ---------------------------------------------------
+fake_cs="cs-$((424242))&<\"'x" fake_rt="1//rt$((777777))" # built here: not credentials
+mkdir -p "$work/lsec" "$work/lh/.gmailctl" "$work/logs"
+jq -cn --arg s "$fake_cs" '{installed:{client_id:"id.apps.example",client_secret:$s}}' >"$work/lsec/gmailctl_credentials"
+jq -cn --arg t "$fake_rt" '{access_token:"ya29.short",refresh_token:$t}' >"$work/lh/.gmailctl/token.json"
+xml_cs=$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/"/\&#34;/g' -e "s/'/\&#39;/g" <<<"$fake_cs")
+resp="<apps:property name=\"hasTheWord\" value=\"$xml_cs $fake_cs $fake_rt\"></apps:property>"
+jq -cn --arg r "$resp" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"gmailctl export"},tool_response:$r}' \
+  | HOME="$work/lh" RELAY_SECRETS_DIR="$work/lsec" RELAY_LOG_DIR="$work/logs" bash "$relay/policy/hooks/log-action.sh" 2>/dev/null
+logged=$(cat "$work/logs/actions.jsonl" 2>/dev/null || true)
+check "log-action wrote the line" yes "$([ -n "$logged" ] && echo yes || echo no)"
+check "log-action masks the client secret (raw and XML-escaped)" no "$(grep -qF "cs-424242" <<<"$logged" && echo yes || echo no)"
+check "log-action masks the refresh token" no "$(grep -qF "rt777777" <<<"$logged" && echo yes || echo no)"
+fake_v="v$((31337))&\"<x" # an environment secret, XML-escaped in the output
+xml_v=$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/"/\&#34;/g' <<<"$fake_v")
+: >"$work/logs/actions.jsonl"
+jq -cn --arg r "value=\"$xml_v\"" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"x"},tool_response:$r}' \
+  | RELAY_SECRET_NAMES=" QBT_PASSWORD" QBT_PASSWORD="$fake_v" RELAY_SECRETS_DIR="$work/none" RELAY_LOG_DIR="$work/logs" \
+    bash "$relay/policy/hooks/log-action.sh" 2>/dev/null
+check "log-action masks an XML-escaped secret value" no "$(grep -qF 31337 "$work/logs/actions.jsonl" && echo yes || echo no)"
 
 if [ "$fail" -gt 0 ]; then
   printf '%sko%s   %d/%d mail cases failed\n' "$r" "$n" "$fail" "$total"

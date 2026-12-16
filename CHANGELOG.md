@@ -18,6 +18,11 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   (`mcp__claude_ai_Gmail__send_message|reply|forward|send_draft|trash_message|trash_thread|mark_message_spam|mark_thread_spam`),
   a `guard-mail` hook on every MCP tool of a Gmail server, and a `gmailctl` wrapper that refuses an `apply` whose
   exported config forwards or deletes, and `gmailctl edit`. Tests: `claude-relay/tests/test-mail.sh`.
+- Mail rules hardened after review: `guard-mail` is an allowlist for Gmail servers (read, draft and label tools; no
+  `TRASH` or `SPAM` label; fails closed); the `gmailctl` wrapper accepts only known subcommands and flags, applies
+  exactly the file it checked and refuses configs that read other files; `guard-bash` confirms any `gmailctl` that is
+  not a literal read and refuses more paths to gmailctl's OAuth files; `log-action` masks gmailctl's secrets, also
+  XML-escaped; the credentials link moved to `bin/relay-gmailctl-link` (tested).
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

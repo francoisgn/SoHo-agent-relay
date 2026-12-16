@@ -192,18 +192,32 @@ if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude
   deny "access to the relay's own credentials, policy, audit log or deployed files"
 fi
 # Gmail (gmailctl): its OAuth client (a link to /run/relay-secrets) and its user token live in ~/.gmailctl. Only
-# gmailctl reads them: a named file, a glob in that folder or the whole folder (grep -r, tar, cd) is refused; the
-# filters config (config.jsonnet, *.libsonnet) stays readable.
-if grep -Eq '\.gmailctl/+(credentials|token)|\.gmailctl/+[^[:space:];&|]*[][*?]|\.gmailctl/*([[:space:]"'"'"';&|)]|$)' <<<"$cmd"; then
-  deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself"
+# gmailctl reads them. Allowed: a plain `.gmailctl/<name>.jsonnet` or `.libsonnet` path (the filters config); refused:
+# any other mention of `.gmailctl` (the folder, `.`, braces, escapes, globs), a `.gmail…` glob, any `token.json`, a
+# hidden-folder glob in a home, and a recursive search over a whole home.
+gm=$(sed -E 's#\.gmailctl/+[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(jsonnet|libsonnet)([[:space:]"'"'"';&|)]|$)#gm-config\2#g' <<<"$cmd") || gm=$cmd
+# shellcheck disable=SC2016  # a regex: $HOME is matched literally
+H='(~|\$HOME|\$\{HOME\}|/home/[^/[:space:]"'"'"']+|/home)'
+if grep -Eq '\.gmailctl|\.gmail[^[:space:]/]*[][*?{}\\]|token\.json' <<<"$gm" \
+  || grep -Eq "${H}/+\.[^/[:space:]]*[][*?{}\\\\]" <<<"$cmd"; then
+  deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself; only ~/.gmailctl/<name>.jsonnet or .libsonnet may be named"
+fi
+if { grep -Eq "${B}(grep|egrep|fgrep)[[:space:]]+([^;&|]*[[:space:]])?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive)" <<<"$cmd" \
+  || grep -Eq "${B}(rg|ag|find)${E}" <<<"$cmd"; } \
+  && grep -Eq "[[:space:]\"'=]${H}/?([[:space:]\"';&|)]|\$)" <<<"$cmd"; then
+  deny "a search over a whole home reads the relay's credentials. Search a subfolder"
 fi
 # The real gmailctl binary skips the wrapper's mail rules (no forward, no delete): only the wrapper runs it.
 if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
   deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
 fi
-# A write to the mailbox's filters and labels (apply, edit) or a new authorisation (init, init --reset): confirmed.
-if grep -Eq "${B}gmailctl([[:space:]]+[^;&|]*)?[[:space:]](apply|edit|init)${E}" <<<"$cmd"; then
-  ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"
+# gmailctl: only a read subcommand written literally (diff, test, export, download, debug, version, after the
+# literal global flags) runs without confirmation. Anything else, whatever its spelling (quotes, escapes, a
+# variable), is confirmed: apply, edit, init write to the filters, labels or authorisation.
+GMR="${B}gmailctl[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version)([[:space:];&|)]|\$)"
+gmw=$(sed -E "s#${GMR}#; ro-gm #g" <<<"$cmd") || gmw=$cmd # sed failing: every gmailctl confirmed
+if grep -Eq "(^|[;&|(\`{\"'/[:space:]]|\\\$\()gmailctl([^A-Za-z0-9_.-]|\$)" <<<"$gmw"; then
+  ask "gmailctl other than a literal diff/test/export/download/debug/version (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then

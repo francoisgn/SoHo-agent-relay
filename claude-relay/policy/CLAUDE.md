@@ -98,9 +98,10 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   3. **Aucun mail n'est supprimé** : ni corbeille, ni suppression, ni spam (qui sort le mail de la vue), ni filtre
      `delete: true`. Un mail qui devrait partir reçoit le libellé **`À supprimer`** ; l'opérateur le revoit et
      supprime à la main.
-  Les outils du connecteur qui envoient, répondent, transfèrent, mettent à la corbeille ou en spam sont refusés
-  (règles `deny` et hook `guard-mail`) ; le wrapper `gmailctl` refuse un `apply` dont la config transfère ou
-  supprime, et `gmailctl edit`. `gmailctl diff|test|export|download|debug` sont libres ; `gmailctl apply` seulement
+  Du connecteur, seuls passent la lecture, les brouillons et les libellés (hook `guard-mail`, liste blanche ; un
+  libellé `TRASH` ou `SPAM` est refusé) ; tout autre outil est refusé. Le wrapper `gmailctl` n'accepte que des
+  options connues, refuse une config qui lit un autre fichier que ses `.jsonnet` / `.libsonnet`, un `apply` dont
+  la config transfère ou supprime, et `gmailctl edit`. `gmailctl diff|test|export|download|debug` sont libres ; `gmailctl apply` seulement
   après le diff montré et un « oui » de l'opérateur dans la session (confirmé sur le téléphone). Scopes OAuth de
   gmailctl : `gmail.settings.basic` et `gmail.labels`. Le client OAuth vient de `/run/relay-secrets` (lien
   `~/.gmailctl/credentials.json`), le jeton est `~/.gmailctl/token.json` (600) : seul `gmailctl` les lit ; tu ne
