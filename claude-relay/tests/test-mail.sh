@@ -84,6 +84,13 @@ check "label_message TRASH" deny "$(hook "${P}label_message" '{"messageId":"m","
 check "label_thread spam (lower case)" deny "$(hook "${P}label_thread" '{"threadId":"t","labelIds":["spam"]}')"
 check "update_message_labels addLabelIds TRASH" deny "$(hook "${P}update_message_labels" '{"messageId":"m","addLabelIds":["TRASH"]}')"
 check "apply_sensitive_message_label SPAM" deny "$(hook "${P}apply_sensitive_message_label" '{"messageId":"m","labelOption":"SPAM"}')"
+check "label_message nested array" deny "$(hook "${P}label_message" '{"messageId":"m","labelIds":[["TRASH"]]}')"
+check "label_message object value" deny "$(hook "${P}label_message" '{"messageId":"m","labelIds":[{"id":"Label_1"}]}')"
+check "label_message number value" deny "$(hook "${P}label_message" '{"messageId":"m","labelIds":[12]}')"
+check "label_message ' trash ' (spaces)" deny "$(hook "${P}label_message" '{"messageId":"m","labelIds":[" trash "]}')"
+check "label_message TRASH inside a value" deny "$(hook "${P}label_message" '{"messageId":"m","labelIds":["x-Trash-y"]}')"
+check "update_message_labels removeLabelIds SPAM" deny "$(hook "${P}update_message_labels" '{"messageId":"m","removeLabelIds":["SPAM"]}')"
+check "label_thread labelIds as a string" allow "$(hook "${P}label_thread" '{"threadId":"t","labelIds":"Label_3"}')"
 check "unparsable input for a Gmail tool (fail closed)" deny "$(printf '{"tool_name":"%ssearch_threads",' "$P" | decide)"
 check "mcp__claude_ai_Slack__send_message (not Gmail)" allow "$(hook mcp__claude_ai_Slack__send_message)"
 check "Bash (not MCP)" allow "$(hook Bash '{"command":"ls"}')"
@@ -177,6 +184,23 @@ check "diff -f viaLink.jsonnet (import of a link leaving the folder)" refused "$
 check "export -f tok.jsonnet (config is a link to a token)" refused "$(wrap export -f tok.jsonnet)"
 check "diff -f verbatim.jsonnet (unusual import syntax)" refused "$(wrap diff -f verbatim.jsonnet)"
 check "diff -f split.jsonnet (import split over lines)" refused "$(wrap diff -f split.jsonnet)"
+# An import that is a link: jsonnet resolves the next imports from the path as written, not from the link's target.
+mkdir -p "$cfg/sl/sub"
+printf "{ x: import 'a.libsonnet' }\n" >"$cfg/sl/top.jsonnet"
+printf "{ y: import 'c.libsonnet' }\n" >"$cfg/sl/sub/b.libsonnet"
+printf '{}\n' >"$cfg/sl/sub/c.libsonnet"
+printf '{ z: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/sl/c.libsonnet"
+ln -s sub/b.libsonnet "$cfg/sl/a.libsonnet"
+for s in export debug diff apply; do
+  check "$s: import of a link whose own imports resolve elsewhere" refused "$(STUB_RECORD_EXPORT=1 wrap "$s" -f sl/top.jsonnet)"
+done
+ln -s ok.jsonnet "$cfg/linked.jsonnet"
+check "diff -f linked.jsonnet (config is a link inside the folder)" refused "$(wrap diff -f linked.jsonnet)"
+printf "{ x: import 'sub/../gmailctl.libsonnet' }\n" >"$cfg/dotdot.jsonnet"
+check "diff -f dotdot.jsonnet (import path with ..)" refused "$(wrap diff -f dotdot.jsonnet)"
+check "diff -f sub/../ok.jsonnet (config path with ..)" refused "$(wrap diff -f sub/../ok.jsonnet)"
+printf "{ x: import './gmailctl.libsonnet' }\n" >"$cfg/dot.jsonnet"
+check "diff -f dot.jsonnet (import ./file, as written = resolved)" ran "$(wrap diff -f dot.jsonnet)"
 check "diff -f /run/relay-secrets/gh_token" refused "$(wrap diff -f /run/relay-secrets/gh_token)"
 check "diff -f ok.jsonnet --context 5" ran "$(wrap diff -f ok.jsonnet --context 5)"
 check "diff on a forwarding config (read only)" ran "$(wrap diff -f fwd.jsonnet)"
@@ -205,6 +229,11 @@ out3=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) ||
 check "a real file is kept" real "$(cat "$work/lhome/.gmailctl/credentials.json" 2>/dev/null)"
 check "  ...with a warning" yes "$([[ $out3 == *warning* ]] && echo yes || echo no)"
 out4=$(HOME="$work/lhome2" bash "$link" "$work/sec/missing" 2>&1) || out4="rc!=0 $out4"
+mkdir -p "$work/lhome3" "$work/elsewhere"
+ln -s "$work/elsewhere" "$work/lhome3/.gmailctl"
+out5=$(HOME="$work/lhome3" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || true
+check "home .gmailctl is a link: nothing linked" none "$([ -e "$work/elsewhere/credentials.json" ] || [ -L "$work/elsewhere/credentials.json" ] && echo linked || echo none)"
+check "  ...with a warning" yes "$([[ $out5 == *warning* ]] && echo yes || echo no)"
 check "no secret: nothing created, silent" "none" "$([ -e "$work/lhome2/.gmailctl" ] && echo created || echo none)$out4"
 
 # --- 5. log-action masks gmailctl's secrets ---------------------------------------------------
@@ -227,6 +256,20 @@ jq -cn --arg r "value=\"$xml_v\"" '{hook_event_name:"PostToolUse",tool_name:"Bas
   | RELAY_SECRET_NAMES=" QBT_PASSWORD" QBT_PASSWORD="$fake_v" RELAY_SECRETS_DIR="$work/none" RELAY_LOG_DIR="$work/logs" \
     bash "$relay/policy/hooks/log-action.sh" 2>/dev/null
 check "log-action masks an XML-escaped secret value" no "$(grep -qF 31337 "$work/logs/actions.jsonl" && echo yes || echo no)"
+
+# One unreadable file does not disable the masking of the other.
+printf '{bad' >"$work/lh/.gmailctl/token.json"
+: >"$work/logs/actions.jsonl"
+jq -cn --arg r "secret $fake_cs" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"x"},tool_response:$r}' \
+  | HOME="$work/lh" RELAY_SECRETS_DIR="$work/lsec" RELAY_LOG_DIR="$work/logs" bash "$relay/policy/hooks/log-action.sh" 2>/dev/null
+check "log-action masks the client secret when token.json is unreadable" no "$(grep -qF cs-424242 "$work/logs/actions.jsonl" && echo yes || echo no)"
+# URL-encoded and JSON-escaped forms.
+url_cs=$(jq -rn --arg s "$fake_cs" '$s | @uri')
+json_cs=$(jq -rn --arg s "$fake_cs" '$s | tojson | .[1:-1]')
+: >"$work/logs/actions.jsonl"
+jq -cn --arg r "u=$url_cs j=$json_cs" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"x"},tool_response:$r}' \
+  | HOME="$work/lh" RELAY_SECRETS_DIR="$work/lsec" RELAY_LOG_DIR="$work/logs" bash "$relay/policy/hooks/log-action.sh" 2>/dev/null
+check "log-action masks URL-encoded and JSON-escaped secret values" no "$(grep -qF 424242 "$work/logs/actions.jsonl" && echo yes || echo no)"
 
 if [ "$fail" -gt 0 ]; then
   printf '%sko%s   %d/%d mail cases failed\n' "$r" "$n" "$fail" "$total"

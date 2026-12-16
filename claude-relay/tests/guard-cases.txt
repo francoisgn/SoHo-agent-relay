@@ -285,3 +285,28 @@ deny	cat ~/.g*/t*
 deny	cat $HOME/.[g]*/*
 deny	grep -r refresh_token ~
 deny	grep -rn x /home/relay/
+# gmailctl: only a bare `gmailctl` or /usr/local/bin/gmailctl is exempt; other paths to a gmailctl binary are refused.
+deny	cd /usr/local/lib && ./gmail*/gmailctl export -f x
+deny	/usr/local/lib/gmail*/gmailctl export
+deny	./gmailctl diff
+deny	/opt/x/gmailctl diff
+allow	/usr/local/bin/gmailctl diff -f /workspace/gmail/config.jsonnet
+ask	/usr/local/bin/gmailctl apply -y
+# gmailctl confirmed only in command position.
+allow	grep -n gmailctl README.md
+allow	git clone https://github.com/mbrt/gmailctl
+allow	gh pr create --title "gmail: gmailctl filters"
+allow	gmailctl help
+allow	gmailctl help apply
+ask	sudo gmailctl apply -y
+ask	env X=1 gmailctl apply -y
+ask	echo y | gmailctl apply
+ask	xargs gmailctl apply -y < /dev/null
+ask	x=$(gmailctl apply -y)
+ask	sh -c "gmailctl apply -y"
+ask	true && gmailctl edit
+ask	gmailctl
+allow	x=$(ls /workspace/*.json)
+allow	for f in /workspace/*.txt; do wc -l "$f"; done
+allow	X=1 gmailctl diff
+ask	X=1 gmailctl apply -y

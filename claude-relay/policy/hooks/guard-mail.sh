@@ -41,11 +41,13 @@ if [[ $READ_TOOLS == *" $name "* || $DRAFT_TOOLS == *" $name "* ]]; then
   exit 0
 fi
 if [[ $LABEL_TOOLS == *" $name "* ]]; then
-  # Every label the call names (labelIds, addLabelIds, removeLabelIds, labelOption): no TRASH, no SPAM.
-  if ! jq -e '[.tool_input // {} | (.labelIds?, .addLabelIds?, .removeLabelIds?, .labelOption?) // empty
-               | if type == "array" then .[] else . end | tostring | ascii_upcase]
-              | any(. == "TRASH" or . == "SPAM") | not' <<<"$input" >/dev/null 2>&1; then
-    deny "no mail goes to the trash or to spam. Add the label 'À supprimer' instead; the operator deletes by hand"
+  # Every label the call names (labelIds, addLabelIds, removeLabelIds, labelOption): plain strings only (a nested
+  # array, an object or a number is refused), none containing TRASH or SPAM (any case, spaces trimmed).
+  if ! jq -e '[.tool_input // {} | .labelIds, .addLabelIds, .removeLabelIds, .labelOption | select(. != null)
+               | if type == "array" then .[] else . end]
+              | all(type == "string") and all(gsub("^\\s+|\\s+$"; "") | ascii_upcase | test("TRASH|SPAM") | not)' \
+    <<<"$input" >/dev/null 2>&1; then
+    deny "no mail goes to the trash or to spam, and labels are plain names. Add the label 'À supprimer' instead; the operator deletes by hand"
   fi
   exit 0
 fi

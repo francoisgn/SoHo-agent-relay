@@ -23,6 +23,10 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   exactly the file it checked and refuses configs that read other files; `guard-bash` confirms any `gmailctl` that is
   not a literal read and refuses more paths to gmailctl's OAuth files; `log-action` masks gmailctl's secrets, also
   XML-escaped; the credentials link moved to `bin/relay-gmailctl-link` (tested).
+- Mail rules, review round 3: the wrapper checks each config file at the path gmailctl reads (no `..`, no link);
+  `guard-bash` confirms gmailctl only in command position and refuses other paths to a gmailctl binary; `guard-mail`
+  accepts only plain label names; `log-action` reads each secret file on its own and also masks URL-encoded and
+  JSON-escaped values; `relay-gmailctl-link` leaves a linked `~/.gmailctl` alone.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

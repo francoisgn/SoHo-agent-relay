@@ -164,18 +164,35 @@ fi
 resolve() { # <path> -> absolute path with links resolved, or nothing
   realpath "$1" 2>/dev/null || true
 }
-top=$(resolve "$file")
-[ -n "$top" ] && [ -f "$top" ] || ko "config file not found: $file"
+# Every file is checked at the path gmailctl (jsonnet) will read, as written: no `..` component, no link anywhere on
+# the path (the written path must be its own resolved path), so the next imports resolve from the same folder here
+# and in gmailctl. Relative paths start from the physical working directory.
+as_written() { # <path> -> the absolute path as written, `.` components and repeated slashes removed
+  local p=$1
+  case "$p" in /*) ;; *) p="$(pwd -P)/$p" ;; esac
+  printf '%s\n' "$p" | sed -E 's#/+#/#g; :a
+s#/\./#/#g; ta
+s#/\.$##'
+}
+plain_path() { # <path as written> <what>: refuses `..` and links
+  case "/$1/" in */../*) ko "$2 has a '..' in its path: $1" ;; esac
+  local w r
+  w=$(as_written "$1")
+  r=$(resolve "$w")
+  [ -n "$r" ] && [ -f "$r" ] || ko "$2 not found: $1"
+  [ "$r" = "$w" ] || ko "$2 is a link or goes through one (written $w, real $r): use the real path"
+  printf '%s\n' "$w"
+}
+top=$(plain_path "$file" "the config file") || exit 1
 case "$top" in *.jsonnet) ;; *) ko "the config must be a .jsonnet file: $file" ;; esac
 root=$(dirname "$top")
 seen=" "
-check_file() { # <absolute resolved path>
+check_file() { # <absolute path, as written and real>
   local f=$1 dir all plain p target
   case "$seen" in *" $f "*) return 0 ;; esac
   seen="$seen$f "
   case "$f" in "$root"/*) ;; *) ko "the config reads a file outside its folder: $f" ;; esac
   case "$f" in *.jsonnet | *.libsonnet) ;; *) ko "the config reads a file that is not .jsonnet or .libsonnet: $f" ;; esac
-  [ -f "$f" ] || ko "imported file not found: $f"
   if grep -Eq 'import(str|bin)' "$f"; then ko "the config uses importstr or importbin: $f"; fi
   all=$({ grep -Eo '(^|[^A-Za-z0-9_])import([^A-Za-z0-9_]|$)' "$f" || true; } | wc -l | tr -d ' ')
   plain=$({ grep -Eo "(^|[^A-Za-z0-9_])import[[:space:]]*(\"[^\"\\\\]*\"|'[^'\\\\]*')" "$f" || true; } | wc -l | tr -d ' ')
@@ -184,8 +201,7 @@ check_file() { # <absolute resolved path>
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     case "$p" in /*) target=$p ;; *) target=$dir/$p ;; esac
-    target=$(resolve "$target")
-    [ -n "$target" ] || ko "imported file not found: $p (in $f)"
+    target=$(plain_path "$target" "the import '$p' (in $f)") || exit 1
     check_file "$target"
   done < <({ grep -Eo "(^|[^A-Za-z0-9_])import[[:space:]]*(\"[^\"\\\\]*\"|'[^'\\\\]*')" "$f" || true; } |
     sed -E "s/^.*import[[:space:]]*[\"']//; s/[\"']\$//")

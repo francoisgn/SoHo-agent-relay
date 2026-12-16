@@ -10,6 +10,10 @@ secret=${1:-/run/relay-secrets/gmailctl_credentials}
 [ -r "$secret" ] && [ -s "$secret" ] || exit 0
 dir=$HOME/.gmailctl
 link=$dir/credentials.json
+if [ -L "$dir" ]; then
+  echo "warning: ~/.gmailctl is a link, left as is (nothing linked into it)" >&2
+  exit 0
+fi
 if ! (umask 077 && mkdir -p "$dir") || ! chmod 700 "$dir"; then
   echo "warning: could not create ~/.gmailctl" >&2
   exit 1

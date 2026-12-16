@@ -211,13 +211,24 @@ fi
 if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
   deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
 fi
-# gmailctl: only a read subcommand written literally (diff, test, export, download, debug, version, after the
-# literal global flags) runs without confirmation. Anything else, whatever its spelling (quotes, escapes, a
-# variable), is confirmed: apply, edit, init write to the filters, labels or authorisation.
-GMR="${B}gmailctl[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version)([[:space:];&|)]|\$)"
+# gmailctl, in command position only (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
+# such as sudo/env/xargs/command/exec, or inside `sh -c '…'`), so that a mere mention (grep, a URL, a title) is free.
+# Only a bare `gmailctl` or /usr/local/bin/gmailctl (the wrapper) followed by a literal read subcommand (diff, test,
+# export, download, debug, version, help, after the literal global flags) runs without confirmation; anything else,
+# whatever its spelling (quotes, escapes, a variable), is confirmed: apply, edit, init write to the filters, labels or
+# authorisation. Any other path to a gmailctl binary (relative, glob, another folder) skips the wrapper: refused.
+# Assignments before the command are plain words only here (`x=$(…)` is a substitution, not a prefix).
+CP="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]\$\`(]*[[:space:]]+)*"
+GMX='(/usr/local/bin/)?gmailctl'
+GMEND="([[:space:];&|)\"'\`]|\$)"
+GMR="${CP}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
 gmw=$(sed -E "s#${GMR}#; ro-gm #g" <<<"$cmd") || gmw=$cmd # sed failing: every gmailctl confirmed
-if grep -Eq "(^|[;&|(\`{\"'/[:space:]]|\\\$\()gmailctl([^A-Za-z0-9_.-]|\$)" <<<"$gmw"; then
-  ask "gmailctl other than a literal diff/test/export/download/debug/version (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
+if grep -Eq "${CP}${GMX}${GMEND}" <<<"$gmw"; then
+  ask "gmailctl other than a literal diff/test/export/download/debug/version/help (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
+fi
+gmx=$(sed -E "s#${CP}${GMX}${GMEND}#; ok-gm #g" <<<"$gmw") || gmx=$cmd
+if grep -Eq "${CP}[^[:space:];&|()]*(gmail|[*?]|[^[:space:];&|()[]\[)" <<<"$gmx"; then
+  deny "a command reached by a glob or another path to gmailctl skips the wrapper's mail checks. Run 'gmailctl'"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
