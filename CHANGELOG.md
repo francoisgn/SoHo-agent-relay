@@ -5,6 +5,13 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ## Unreleased
 
+### Changed
+
+- gmailctl in `guard-bash` (operator's decision B, 2026-12-17): only a plainly written `apply`, `edit` or `init` asks;
+  reads (`--help` included) and mentions of gmailctl in text (notes, heredocs written into a file, `grep`, `echo`) no
+  longer ask. The broad rules on unusual spellings are removed (accepted limit: the wrapper holds only when it runs;
+  #27). README: Gmail control layers and debug logs.
+
 ### Added
 
 - claude.ai login expiry of the relay (#23): `relay-login-status` reads the refresh-token expiry (dates only), the
