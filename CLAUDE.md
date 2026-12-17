@@ -88,7 +88,8 @@ pre-commit run gitleaks-history --hook-stage manual            # gitleaks over t
 - CodeRabbit: `coderabbit-trigger.yml` posts `@coderabbitai review` once when a PR to `main` becomes ready (under 10
   stars CodeRabbit does not review on its own); never on later pushes: ask again by hand with the same comment. It
   needs the secret `CODERABBIT_TRIGGER_TOKEN` (fine-grained token of the owner, "Pull requests: write"; CodeRabbit
-  ignores `github-actions[bot]`), set by the operator; without it the job only prints a notice. Not a required check.
+  ignores `github-actions[bot]`), set by the operator; without it the job only prints a notice, and with an expired or revoked one a warning: the job
+  never fails. Not a required check.
 
 ## Project-specific labels
 
