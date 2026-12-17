@@ -248,6 +248,21 @@ ask	gmailctl apply -y -f /workspace/gmail/config.jsonnet
 ask	gmailctl --color never apply -y
 ask	/usr/local/bin/gmailctl apply -y
 ask	cd /workspace/gmail && gmailctl apply -y
+ask	X=$Y gmailctl apply -y
+ask	PATH=$PWD:$PATH gmailctl apply -y
+ask	cd /usr/local/lib/g*; PATH=$PWD:$PATH gmailctl apply -y
+ask	X="$(date)" gmailctl apply -y
+ask	X=a$Y gmailctl edit
+ask	gmailctl${IFS}apply -y
+allow	X=$Y gmailctl diff
+ask	X="a b" gmailctl apply -y
+ask	X='a b' Y=$Z gmailctl apply -y
+ask	X=$(gmailctl apply -y)
+ask	X="$(gmailctl apply -y)" true
+deny	X=$Y \gmailctl apply -y
+deny	PATH=$PWD:$PATH ./gmailctl apply -y
+allow	X="a b" gmailctl diff
+allow	echo "$HOME" | grep -c gmailctl
 ask	bash -c 'gmailctl edit'
 ask	gmailctl init --reset
 deny	cat ~/.gmailctl/token.json

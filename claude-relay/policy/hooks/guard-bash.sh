@@ -217,10 +217,12 @@ fi
 # export, download, debug, version, help, after the literal global flags) runs without confirmation; anything else,
 # whatever its spelling (quotes, escapes, a variable), is confirmed: apply, edit, init write to the filters, labels or
 # authorisation. Any other path to a gmailctl binary (relative, glob, another folder) skips the wrapper: refused.
-# Assignments before the command are plain words only here (`x=$(…)` is a substitution, not a prefix).
-CP="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]\$\`(]*[[:space:]]+)*"
+# Assignments before the command take any value, quoted or not (`X=$Y`, `PATH=$PWD:$PATH`, `X="a b"`): a value is
+# never a command word. A substitution inside one (`X=$(gmailctl …)`) is still caught by its own `(`.
+CP="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=([^[:space:]\"']|\"[^\"]*\"|'[^']*')*[[:space:]]+)*"
 GMX='(/usr/local/bin/)?gmailctl'
-GMEND="([[:space:];&|)\"'\`]|\$)"
+# A `$` right after the name (`gmailctl${IFS}apply`) ends it too: the expansion is a word separator.
+GMEND="([[:space:];&|)\"'\`\$]|\$)"
 GMR="${CP}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
 # Each replacement ends with `;`, so whatever followed (`;`, `&&`, `|`…) still starts a new command, and the scan is
 # repeated until nothing changes, so chained literal reads are all recognised. sed failing: every gmailctl confirmed.
@@ -248,7 +250,7 @@ gmx=$(gm_neutralise "${CP}${GMX}${GMEND}" '; ok-gm ;' "$gmw") || gmx=$cmd
 GW='[^[:space:];&|()]*'
 Q="[\"'\\\\]*"
 QW="${Q}g${Q}m${Q}a${Q}i${Q}l${Q}c${Q}t${Q}l${Q}"
-WEND='([[:space:];&|)]|$)'
+WEND='([[:space:];&|)$]|$)'
 if grep -Eq "${CP}${GW}${QW}${WEND}|${CP}${GW}(gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx" \
   || grep -Eq "${CP}(function[[:space:]]+)?${QW}[[:space:]]*(\(|\{)|(^|[[:space:];&|(])function[[:space:]]+${QW}" <<<"$cmd"; then
   deny "a command word that reaches a gmailctl binary by another path, a glob, quotes or a function skips the wrapper's mail checks. Run 'gmailctl'"
