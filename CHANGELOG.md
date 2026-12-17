@@ -7,6 +7,10 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- claude.ai login expiry of the relay (#23): `relay-login-status` reads the refresh-token expiry (dates only), the
+  healthcheck goes `unhealthy` once the login has ended, and `relay-login-watch` alerts 3 days and 1 day before and
+  at the end (`docker logs`; Slack `#alerts` as `syno-butler` when `slack_agents_bot_token` is set). README: the
+  ~30-day re-login and its command.
 - Gmail through gmailctl only (operator's decision, 2026-12-16): gmailctl 0.13.0 in the image (official release,
   SHA-256 checked); its OAuth client is the secret `gmailctl_credentials`, linked by `relay-loop` as
   `~/.gmailctl/credentials.json` and never exported; the token stays in the persistent home (600). Policy:

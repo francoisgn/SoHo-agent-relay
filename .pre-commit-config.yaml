@@ -65,6 +65,12 @@ repos:
         language: system
         files: ^claude-relay/(policy/|tests/)
         pass_filenames: false
+      - id: relay-login-tests    # claude.ai login expiry: status, alerts once per threshold (issue #23)
+        name: claude-relay login expiry
+        entry: claude-relay/tests/test-login.sh
+        language: system
+        files: ^claude-relay/(bin/relay-login-status|bin/relay-login-watch|bin/relay-alert|tests/test-login.sh)
+        pass_filenames: false
       - id: relay-mail-tests     # mail rules: guard-mail hook and gmailctl wrapper
         name: claude-relay mail rules
         entry: claude-relay/tests/test-mail.sh

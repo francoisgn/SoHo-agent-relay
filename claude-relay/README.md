@@ -11,7 +11,7 @@ pas la réactivité.
 |---|---|---|
 | `Dockerfile` | oui | `node:22-bookworm-slim` épinglé par digest, Claude Code épinglé, utilisateur `relay` non-root, tmux + tini, healthcheck |
 | `docker-compose.yml` | oui | service unique, `mem_limit`, rootfs en lecture seule, `cap_drop: ALL`, pas de socket Docker, aucun port |
-| `bin/` | oui | `relay-entrypoint` (PID 1 → tmux), `relay-loop` (supervision, relance, renouvellement quotidien du certificat), `relay-healthcheck`, `unifi` (API UniFi locale, clé jamais exposée), `relay-acme` (certificat Let's Encrypt du NAS : acme.sh, DNS-01 Gandi, déploiement DSM), `gmailctl` (wrapper : options connues seulement, refuse un `apply` qui transfère ou supprime), `relay-gmailctl-link` (lien du client OAuth) |
+| `bin/` | oui | `relay-entrypoint` (PID 1 → tmux), `relay-loop` (supervision, relance, renouvellement quotidien du certificat), `relay-healthcheck`, `relay-login-status` / `relay-login-watch` / `relay-alert` (fin du login claude.ai, alertes), `unifi` (API UniFi locale, clé jamais exposée), `relay-acme` (certificat Let's Encrypt du NAS : acme.sh, DNS-01 Gandi, déploiement DSM), `gmailctl` (wrapper : options connues seulement, refuse un `apply` qui transfère ou supprime), `relay-gmailctl-link` (lien du client OAuth) |
 | `policy/` | oui | monté en lecture seule sur `/etc/claude-code` : `managed-settings.json` (deny/ask, hooks), hooks, `CLAUDE.md` de base |
 | `local/` | **non** | personnel : `CLAUDE.md` (contexte opérateur → `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (allowlists). Modèles `*.example`. Le contenu réel vit d'ordinaire dans le dépôt privé associé de l'opérateur, lié ici ([README](../README.md#public-repository-private-companion)) |
 | `.env` | **non** | hôte SSH, chemins, uid, mode. Modèle : `.env.example` |
@@ -27,11 +27,29 @@ mémoire, plugins), `workspace/`, `logs/actions.jsonl` (audit, rotation 5 × 5 M
 
 | Moyen | Remote Control | Channels / `claude -p` | Durée |
 |---|---|---|---|
-| `claude auth login` dans le conteneur (login claude.ai complet, rafraîchi automatiquement) | 🟢 requis | 🟢 | jusqu'à expiration/révocation ; avertissement 3 jours avant |
+| `claude auth login` dans le conteneur (login claude.ai complet, rafraîchi automatiquement) | 🟢 requis | 🟢 | jeton d'accès rafraîchi seul ; **jeton de rafraîchissement : ~30 jours, fixe** → nouveau login (ci-dessous) |
 | `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN` | 🔴 refusé (« requires a full-scope login token ») | 🟢 | 1 an |
 
 `relay-loop` n'exporte jamais le jeton setup-token quand un login complet existe (il
 primerait et casserait Remote Control).
+
+**Fin du login claude.ai (~30 jours, issue #23).** Le jeton de rafraîchissement du login complet a une durée de vie
+fixe (constaté : 30 jours après `claude auth login`). Passé cette date, le serveur `claude remote-control` tourne
+encore mais chaque session échoue en 401 ; seul un nouveau login rétablit le relais :
+
+```sh
+ssh -t <hôte> 'sudo docker exec -it claude-relay claude auth login'   # ouvrir l'URL, coller le code
+```
+
+- `bin/relay-login-status` lit la date dans `~/.claude/.credentials.json` (dates seulement, jamais un jeton) :
+  `ok <jours>`, `expiring <jours>` (3 jours ou moins), `ended <raison>`, `missing`.
+- Le healthcheck passe `unhealthy` dès que le login est terminé (mode `remote-control`).
+- `bin/relay-login-watch` (lancé par `relay-loop`, contrôle toutes les 6 h) alerte une fois 3 jours avant, une fois
+  1 jour avant, puis à la fin ; un nouveau login remet les seuils à zéro. L'alerte (`bin/relay-alert`) va toujours
+  dans `docker logs`, et dans Slack `#alerts` sous le nom `syno-butler` si le jeton du bot de l'app « Agents » est
+  posé : `scripts/set-secret.sh slack_agents_bot_token <service du trousseau>` (variable `SLACK_AGENTS_BOT_TOKEN` ;
+  le bot doit être invité dans le canal ; `RELAY_ALERT_CHANNEL` pour un autre canal ou un ID).
+- Date de fin du login en cours : `ssh <hôte> 'sudo docker exec claude-relay relay-login-status'`.
 
 ## Mise en route
 

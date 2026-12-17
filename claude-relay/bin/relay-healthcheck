@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Healthcheck Docker : sain si la session tmux existe ET si Claude Code tourne
+# Healthcheck Docker : sain si la session tmux existe, si le login claude.ai n'est pas terminé ET si Claude Code tourne
 # (état « running » posé par relay-loop et un processus enfant de la boucle vivant).
 # « waiting-login » = non sain, volontairement : le relais n'est pas joignable.
 set -euo pipefail
@@ -9,6 +9,13 @@ tmux has-session -t relay 2>/dev/null || { echo "tmux session missing"; exit 1; 
 st=$(cat /tmp/relay-state 2>/dev/null || echo unknown)
 if [ "$st" != running ]; then
   echo "relay state: $st"
+  exit 1
+fi
+
+# Login claude.ai terminé (jeton de rafraîchissement expiré, révoqué) : le serveur tourne encore mais chaque
+# session échoue en 401 (issue #23). Non sain, avec la raison (dates seulement, bin/relay-login-status).
+if [ "${RELAY_MODE:-remote-control}" = remote-control ] && ! login=$(relay-login-status); then
+  echo "claude.ai login: $login (re-login: claude auth login)"
   exit 1
 fi
 

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Surveille l'expiration du login claude.ai du relais (issue #23) et alerte une fois par seuil :
+# 3 jours avant, 1 jour avant, puis à la fin du login. Un nouveau login (plus de 3 jours restants) remet les
+# seuils à zéro. Lancé en arrière-plan par relay-loop (toutes les 6 h) ; --once : un seul contrôle (tests).
+# Alerte : $RELAY_ALERT_CMD (défaut relay-alert : `docker logs` et Slack #alerts si un jeton de bot est là).
+# Seuils déjà alertés : $RELAY_LOGIN_ALERT_DIR (défaut ~/.cache/relay-login-alerts, home persistant).
+set -uo pipefail
+
+dir=${RELAY_LOGIN_ALERT_DIR:-$HOME/.cache/relay-login-alerts}
+alert=${RELAY_ALERT_CMD:-relay-alert}
+every=${RELAY_LOGIN_CHECK_SECS:-21600}
+relogin="sur l'hôte : sudo docker exec -it claude-relay claude auth login (ouvrir l'URL, coller le code)"
+
+check_once() {
+  local st t msg
+  st=$(relay-login-status "${RELAY_CREDS:-}" 2>/dev/null)
+  case $st in
+    "ok "*)
+      rm -f "$dir"/sent-* 2>/dev/null
+      return 0
+      ;;
+    "expiring "*)
+      local d=${st#expiring }
+      if [ "$d" -lt 1 ]; then
+        t=1d msg="relais : le login claude.ai expire dans moins d'un jour. Ensuite plus aucune session Remote Control. Refaire le login $relogin"
+      else
+        t=3d msg="relais : le login claude.ai expire dans $d jour(s). Refaire le login avant : $relogin"
+      fi
+      ;;
+    "ended "*)
+      t=ended msg="relais : le login claude.ai est terminé (${st#ended }). Les sessions Remote Control échouent jusqu'au nouveau login : $relogin"
+      ;;
+    *) return 0 ;; # missing: relay-loop already says "no claude.ai login yet"
+  esac
+  [ -e "$dir/sent-$t" ] && return 0
+  mkdir -p "$dir"
+  if "$alert" "$msg"; then
+    : >"$dir/sent-$t"
+  fi
+}
+
+PATH="$(dirname "$0"):$PATH"
+if [ "${1:-}" = --once ]; then
+  check_once
+  exit 0
+fi
+while true; do
+  check_once
+  sleep "$every"
+done
