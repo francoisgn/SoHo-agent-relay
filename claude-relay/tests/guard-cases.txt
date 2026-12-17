@@ -310,3 +310,20 @@ allow	x=$(ls /workspace/*.json)
 allow	for f in /workspace/*.txt; do wc -l "$f"; done
 allow	X=1 gmailctl diff
 ask	X=1 gmailctl apply -y
+# Everyday commands whose quotes or URLs hold ; & | ( and a glob character: not a path to gmailctl.
+allow	grep -E "error|warn.*" /workspace/app.log
+allow	jq '.items | .[0].name' /workspace/x.json
+allow	jq '.a | .b?' /workspace/x.json
+allow	curl "https://example.org/?a=1&b[0]=2"
+allow	git log --oneline | grep -E "relay|docs?:"
+allow	ssh docker-host 'docker ps | grep -E "qbit|sonarr.*"'
+allow	python3 -c 'print([x*2 for x in range(3)])'
+allow	gmailctl diff -f /workspace/gmail/config.jsonnet | grep -E "^[+-]|label.*"
+# A literal read followed by another gmailctl: the second one is still in command position.
+ask	gmailctl diff; gmailctl apply -y
+ask	gmailctl version; gmailctl edit
+ask	gmailctl help; gmailctl init --reset
+ask	gmailctl diff; gmailctl 'apply' -y
+ask	gmailctl diff && gmailctl apply -y
+ask	gmailctl diff | gmailctl apply -y
+ask	gmailctl diff<NL>gmailctl apply -y

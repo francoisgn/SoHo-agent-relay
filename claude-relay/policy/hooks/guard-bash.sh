@@ -222,12 +222,16 @@ CP="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space
 GMX='(/usr/local/bin/)?gmailctl'
 GMEND="([[:space:];&|)\"'\`]|\$)"
 GMR="${CP}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
-gmw=$(sed -E "s#${GMR}#; ro-gm #g" <<<"$cmd") || gmw=$cmd # sed failing: every gmailctl confirmed
+# The replacement ends with `;`: whatever followed the read (`;`, `&&`, `|`…) still starts a new command.
+gmw=$(sed -E "s#${GMR}#; ro-gm ;#g" <<<"$cmd") || gmw=$cmd # sed failing: every gmailctl confirmed
 if grep -Eq "${CP}${GMX}${GMEND}" <<<"$gmw"; then
   ask "gmailctl other than a literal diff/test/export/download/debug/version/help (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
 fi
 gmx=$(sed -E "s#${CP}${GMX}${GMEND}#; ok-gm #g" <<<"$gmw") || gmx=$cmd
-if grep -Eq "${CP}[^[:space:];&|()]*(gmail|[*?]|[^[:space:];&|()[]\[)" <<<"$gmx"; then
+# Only the command word itself: a path ending in /gmail… (./gmailctl, /opt/x/gmailctl, ./gmail*/gmailctl), or a word
+# holding gmail and a glob character.
+GW='[^[:space:];&|()]*'
+if grep -Eq "${CP}${GW}(/gmail[^[:space:];&|()/]*([[:space:];&|)]|\$)|gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx"; then
   deny "a command reached by a glob or another path to gmailctl skips the wrapper's mail checks. Run 'gmailctl'"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).

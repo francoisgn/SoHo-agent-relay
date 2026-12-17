@@ -174,7 +174,8 @@ as_written() { # <path> -> the absolute path as written, `.` components and repe
 s#/\./#/#g; ta
 s#/\.$##'
 }
-plain_path() { # <path as written> <what>: refuses `..` and links
+plain_path() { # <path as written> <what>: refuses whitespace or control characters, `..` and links
+  case "$1" in *[[:space:][:cntrl:]]*) ko "$2 has a space or a control character in its path" ;; esac
   case "/$1/" in */../*) ko "$2 has a '..' in its path: $1" ;; esac
   local w r
   w=$(as_written "$1")
@@ -186,11 +187,11 @@ plain_path() { # <path as written> <what>: refuses `..` and links
 top=$(plain_path "$file" "the config file") || exit 1
 case "$top" in *.jsonnet) ;; *) ko "the config must be a .jsonnet file: $file" ;; esac
 root=$(dirname "$top")
-seen=" "
+seen="" # one checked path per line, matched as a whole line
 check_file() { # <absolute path, as written and real>
   local f=$1 dir all plain p target
-  case "$seen" in *" $f "*) return 0 ;; esac
-  seen="$seen$f "
+  if [ -n "$seen" ] && grep -Fxq -- "$f" <<<"$seen"; then return 0; fi
+  seen="$seen$f"$'\n'
   case "$f" in "$root"/*) ;; *) ko "the config reads a file outside its folder: $f" ;; esac
   case "$f" in *.jsonnet | *.libsonnet) ;; *) ko "the config reads a file that is not .jsonnet or .libsonnet: $f" ;; esac
   if grep -Eq 'import(str|bin)' "$f"; then ko "the config uses importstr or importbin: $f"; fi
