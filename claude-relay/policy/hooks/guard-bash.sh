@@ -242,19 +242,14 @@ gmx=$(gm_neutralise "${CP}${GMX}${GMEND}" '; ok-gm ;' "$gmw") || gmx=$cmd
 # What is left in command position must not reach a gmailctl binary another way. Refused command words:
 #   - gmailctl spelled with a path, quotes or backslashes (./gmailctl, /opt/x/gmailctl, "gmailctl", \gmailctl, gm""ailctl);
 #   - a word holding gmail and a glob character;
-#   - a word with a `/` and a glob character, outside /workspace (/usr/local/lib/g*/g*, gm*/gm*);
-#   - a glob-only word (gm*, g?ailctl);
 #   - a function named gmailctl.
+# A glob that does not spell gmail cannot reach the real binary: its folder is 0711 (unlistable) in the image.
 # Words inside quotes are not command words, but the hook reads text: `"a|gmailctl"` would be refused too.
 GW='[^[:space:];&|()]*'
 Q="[\"'\\\\]*"
 QW="${Q}g${Q}m${Q}a${Q}i${Q}l${Q}c${Q}t${Q}l${Q}"
 WEND='([[:space:];&|)]|$)'
-# Command words under /workspace are set aside first: a glob there only reaches the workspace's own scripts.
-gmy=$(gm_neutralise "${CP}/workspace/${GW}" '; ws-word ;' "$gmx") || gmy=$gmx
 if grep -Eq "${CP}${GW}${QW}${WEND}|${CP}${GW}(gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx" \
-  || grep -Eq "${CP}${GW}/${GW}[][*?]" <<<"$gmy" \
-  || grep -Eq "${CP}[A-Za-z0-9_-]*[*?][A-Za-z0-9_*?-]*${WEND}" <<<"$gmx" \
   || grep -Eq "${CP}(function[[:space:]]+)?${QW}[[:space:]]*(\(|\{)|(^|[[:space:];&|(])function[[:space:]]+${QW}" <<<"$cmd"; then
   deny "a command word that reaches a gmailctl binary by another path, a glob, quotes or a function skips the wrapper's mail checks. Run 'gmailctl'"
 fi

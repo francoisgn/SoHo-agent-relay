@@ -328,10 +328,6 @@ ask	gmailctl diff && gmailctl apply -y
 ask	gmailctl diff | gmailctl apply -y
 ask	gmailctl diff<NL>gmailctl apply -y
 # Command words that reach a gmailctl binary by a glob, quotes or escapes, or a function named gmailctl: refused.
-deny	/usr/local/lib/g*/g* export -f x
-deny	/usr/local/lib/g*/g* apply -y
-deny	cd /usr/local/lib; gm*/gm* export -f x
-deny	cd /usr/local/lib && g?*/g* apply -y
 deny	"gmailctl" apply -y
 deny	'gmailctl' apply -y
 deny	\gmailctl apply -y
@@ -339,19 +335,56 @@ deny	gm""ailctl apply -y
 deny	"/usr/local/bin/gmailctl" diff
 deny	gmailctl() { echo; }; gmailctl diff
 deny	function gmailctl { echo; }; gmailctl diff
-deny	gm*
-deny	/usr/l*/bin/x
 allow	/workspace/scripts/*.sh
 allow	ls /usr/local/lib/*
 # Chained literal reads stay free; a write after reads is still confirmed.
 allow	gmailctl diff; gmailctl export -f /workspace/gmail/config.jsonnet
 allow	gmailctl test -f /workspace/gmail/config.jsonnet && gmailctl diff -f /workspace/gmail/config.jsonnet | grep -c label
 ask	gmailctl diff; gmailctl test; gmailctl apply -y
-deny	"/usr/local/lib/g*"/g* export -f x
-deny	/workspace/a.sh; /usr/local/lib/g*/g* apply -y
 allow	cd /workspace && ls
 allow	/workspace/scripts/run.sh x
 deny	./gmailctl apply -y
-deny	g?ailctl apply -y
 ask	gmailctl diff && gmailctl diff && gmailctl diff && gmailctl apply -y
 allow	echo "gmailctl"
+# A glob that does not spell gmail cannot reach the real binary: its folder is 0711 (checked in tests/test-mail.sh).
+# Everyday commands (review rounds 3 and 5): quotes, pipes, regular expressions, globs; none is about gmailctl.
+allow	grep -E "error|warn.*" /workspace/app.log
+allow	jq '.items | .[0].name' /workspace/x.json
+allow	jq '.a | .b?' /workspace/x.json
+allow	git log --format='%h %s' | grep -E "relay|docs?:"
+allow	curl -s "https://example.com/api?a=1&b[0]=2"
+allow	unifi get "/sites/default/clients?limit=10&offset[0]=1"
+allow	ssh docker-host 'docker ps --format "{{.Names}}|{{.Status}}" | grep -E "qbit|sonarr.*"'
+allow	python3 -c 'print([x*2 for x in range(3)])'
+allow	sed -E 's/(a|b*)//' /workspace/x.txt
+allow	echo "a; b*"
+allow	gmailctl diff -f /workspace/gmail/config.jsonnet | grep -E "^[+-]|label.*"
+allow	grep -E '(foo|ba?r)' /workspace/app.log
+allow	docker-host-check; ./scripts/*.sh
+allow	x=$(ls /workspace/*.json)
+allow	for f in /workspace/*.txt; do wc -l "$f"; done
+allow	ls -la /workspace/*.log
+allow	find /workspace -name '*.json' -mtime -1
+allow	grep -rnE "TODO|FIXME" /workspace/scripts
+allow	du -sh /workspace/* | sort -h
+allow	tail -n 50 /workspace/app.log | grep -i error
+allow	cat /workspace/x.json | jq -r '.[] | .name'
+allow	git status --short | grep '^??'
+allow	docker ps --format '{{.Names}}' | sort
+allow	wc -l /workspace/*.txt
+allow	rg -n 'foo(bar)?' /workspace
+allow	head -c 200 /workspace/app.log; echo
+allow	printf '%s\n' a b | sort -r
+allow	ls /workspace/gmail/*.jsonnet
+allow	git log --oneline | grep -E '^[0-9a-f]+ (feat|fix|docs?)'
+allow	grep -E '^(GET|POST|PUT?) ' f
+allow	grep -cE "(warn|err*)" f
+allow	sed -e 's/a/b/;s/c*/d/' f
+allow	sed 's/foo/bar/; s/x*$//' f
+allow	sed -E 's#(http|https?)://##' f
+allow	awk '/foo/ && /ba?r/ {print}' f
+allow	awk '{ if ($1 > 0 && $2/3*2 > 1) print }' f
+allow	case "$x" in a*) echo a ;; b?) echo b ;; esac
+allow	cd /workspace && scripts/*.sh
+allow	echo "(a|b?)"
+allow	curl -s "https://example.com/a?next=1&url=/items?page=2"
