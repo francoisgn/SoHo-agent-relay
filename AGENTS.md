@@ -17,9 +17,12 @@ Deviations from the Belayline harness, each with its reason. They win over `.har
 - **README**: hand-written, with a header image and Excalidraw diagrams generated from `docs/assets/src/`
   (`gen.py`, `render.py`); no progress table, no `/readme-update`, no `readme-check.py`. Reason: small repository,
   the operator's house style across repositories (`README-STANDARD.md` not vendored).
-- **No lots, orchestration, harness workflows, dashboard, FinOps, stewards, compliance reviewers, merge gate,
-  operator decisions file or CodeRabbit.**
+- **No lots, orchestration, harness workflows, dashboard, FinOps, stewards, compliance reviewers, merge gate or
+  operator decisions file.**
   Reason: one operator, a few changes a week; their cost (context, workflows, tokens) exceeds their value here.
+- **CodeRabbit: one review per ready PR**, requested by `.github/workflows/coderabbit-trigger.yml` (under 10 stars
+  CodeRabbit never reviews on its own); settings in `.coderabbit.yaml` (no drafts, no review per push). Reason:
+  operator request of 2026-12-17: a free second review next to the `adversarial-reviewer` agent, at one request per PR.
 - **Agent naming** (`ORCHESTRATION.md` §7, not vendored) is optional; the `Claude-Session:` trailer of the commit identifies the
   session. Reason: one operator.
 - **Commits**: `<zone>: <message>` (see `CLAUDE.md`), not the harness's commit format. Reason: the operator's

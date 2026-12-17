@@ -85,6 +85,10 @@ pre-commit run gitleaks-history --hook-stage manual            # gitleaks over t
 - CI (`.github/workflows/ci.yml`) replays `pre-commit run --all-files` and scans the full history with gitleaks,
   on every pull request and every push to `main`. CodeQL (default setup), Dependabot and secret scanning with push
   protection are GitHub settings of the repository; `pre-commit-autoupdate.yml` bumps the hook versions weekly.
+- CodeRabbit: `coderabbit-trigger.yml` posts `@coderabbitai review` once when a PR to `main` becomes ready (under 10
+  stars CodeRabbit does not review on its own); never on later pushes: ask again by hand with the same comment. It
+  needs the secret `CODERABBIT_TRIGGER_TOKEN` (fine-grained token of the owner, "Pull requests: write"; CodeRabbit
+  ignores `github-actions[bot]`), set by the operator; without it the job only prints a notice. Not a required check.
 
 ## Project-specific labels
 
