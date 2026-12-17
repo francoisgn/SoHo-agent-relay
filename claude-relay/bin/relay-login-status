@@ -6,7 +6,8 @@
 # Sortie (une ligne) et code :
 #   ok <jours>       0   plus de 3 jours restants (« ok unknown » : pas de date d'expiration dans le fichier)
 #   expiring <jours> 0   3 jours ou moins (jours entiers restants, 0 = moins d'un jour)
-#   ended <raison>   1   login terminé (loginEnded) ou jeton de rafraîchissement expiré (« expired »)
+#   ended <raison>   1   login terminé (loginEnded), jeton de rafraîchissement expiré (« expired »), ou jetons
+#                        vidés par un rafraîchissement refusé (révocation : « cleared », sans loginEnded)
 #   missing          1   pas de fichier, ou fichier illisible
 # RELAY_NOW_MS fixe l'horloge (tests).
 set -euo pipefail
@@ -20,6 +21,7 @@ res=$(jq -r --argjson now "$now" '
   (.loginEnded // .claudeAiOauth.loginEnded) as $le
   | .claudeAiOauth.refreshTokenExpiresAt as $r
   | if $le != null and $le != false then "ended \($le | tostring | gsub("[^A-Za-z0-9_-]"; ""))"
+    elif (.claudeAiOauth.refreshToken // "") == "" and (.claudeAiOauth.accessToken // "") == "" then "ended cleared"
     elif ($r | type) != "number" or $r == 0 then "ok unknown"
     elif $r <= $now then "ended expired"
     else (($r - $now) / 86400000 | floor) as $d

@@ -12,7 +12,14 @@ every=${RELAY_LOGIN_CHECK_SECS:-21600}
 relogin="sur l'hôte : sudo docker exec -it claude-relay claude auth login (ouvrir l'URL, coller le code)"
 
 check_once() {
-  local st t msg
+  local st t msg cur
+  # Seuils propres à un login : un autre jeton de rafraîchissement (autre date de fin) repart de zéro, même sans
+  # passage par « ok » (nouveau login puis conteneur arrêté, markers gardés dans le home persistant).
+  cur=$(jq -r '.claudeAiOauth.refreshTokenExpiresAt // empty' "${RELAY_CREDS:-$HOME/.claude/.credentials.json}" 2>/dev/null)
+  if [ -n "$cur" ] && [ "$(cat "$dir/login" 2>/dev/null)" != "$cur" ]; then
+    rm -f "$dir"/sent-* 2>/dev/null
+    mkdir -p "$dir" && printf '%s\n' "$cur" >"$dir/login"
+  fi
   st=$(relay-login-status "${RELAY_CREDS:-}" 2>/dev/null)
   case $st in
     "ok "*)
@@ -34,6 +41,8 @@ check_once() {
   esac
   [ -e "$dir/sent-$t" ] && return 0
   mkdir -p "$dir"
+  # Marqué envoyé seulement si l'alerte est arrivée (relay-alert : 0 = Slack ; 2 = journal seul, réessayé au contrôle
+  # suivant, dans 6 h).
   if "$alert" "$msg"; then
     : >"$dir/sent-$t"
   fi

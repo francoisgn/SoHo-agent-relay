@@ -48,7 +48,10 @@ ssh -t <hôte> 'sudo docker exec -it claude-relay claude auth login'   # ouvrir 
   1 jour avant, puis à la fin ; un nouveau login remet les seuils à zéro. L'alerte (`bin/relay-alert`) va toujours
   dans `docker logs`, et dans Slack `#alerts` sous le nom `syno-butler` si le jeton du bot de l'app « Agents » est
   posé : `scripts/set-secret.sh slack_agents_bot_token <service du trousseau>` (variable `SLACK_AGENTS_BOT_TOKEN` ;
-  le bot doit être invité dans le canal ; `RELAY_ALERT_CHANNEL` pour un autre canal ou un ID).
+  le bot doit être invité dans le canal ; `RELAY_ALERT_CHANNEL` pour un autre canal ou un ID). Le jeton est lu au
+  démarrage du conteneur : après `set-secret.sh`, relancer le relais (`scripts/deploy.sh`). Sans jeton, l'alerte
+  n'est que dans `docker logs`, répétée à chaque contrôle (6 h) tant que le seuil n'est pas livré dans Slack.
+- Un login révoqué (jetons vidés par un rafraîchissement refusé) compte comme terminé (`ended cleared`).
 - Date de fin du login en cours : `ssh <hôte> 'sudo docker exec claude-relay relay-login-status'`.
 
 ## Mise en route
