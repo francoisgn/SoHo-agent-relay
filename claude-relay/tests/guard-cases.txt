@@ -254,14 +254,26 @@ ask	cd /usr/local/lib/g*; PATH=$PWD:$PATH gmailctl apply -y
 ask	X="$(date)" gmailctl apply -y
 ask	X=a$Y gmailctl edit
 ask	gmailctl${IFS}apply -y
-allow	X=$Y gmailctl diff
+ask	X=$Y gmailctl diff
 ask	X="a b" gmailctl apply -y
 ask	X='a b' Y=$Z gmailctl apply -y
 ask	X=$(gmailctl apply -y)
 ask	X="$(gmailctl apply -y)" true
 deny	X=$Y \gmailctl apply -y
 deny	PATH=$PWD:$PATH ./gmailctl apply -y
-allow	X="a b" gmailctl diff
+ask	X="a b" gmailctl diff
+ask	X=a\ b gmailctl apply -y
+ask	X="a\"b c" gmailctl apply -y
+ask	X+=1 gmailctl apply -y
+ask	a[0]=1 gmailctl apply -y
+ask	cd /usr/local/lib/g*; PATH=$PWD:"a\"b" gmailctl apply -y
+ask	cd /usr/local/lib/g*; PATH=$PWD:a\ b gmailctl apply -y
+ask	PATH=$PWD:$PATH gmailctl export -f /workspace/x.jsonnet
+ask	PATH=. gmailctl export -f /workspace/x.jsonnet
+ask	PATH=. gmailctl debug
+ask	cd /usr/local/lib/g*; export PATH=$PWD:$PATH; gmailctl export -f x
+ask	env PATH=. gmailctl export
+allow	gmailctl --config=/workspace/gmail diff
 allow	echo "$HOME" | grep -c gmailctl
 ask	bash -c 'gmailctl edit'
 ask	gmailctl init --reset
@@ -323,7 +335,7 @@ ask	true && gmailctl edit
 ask	gmailctl
 allow	x=$(ls /workspace/*.json)
 allow	for f in /workspace/*.txt; do wc -l "$f"; done
-allow	X=1 gmailctl diff
+ask	X=1 gmailctl diff
 ask	X=1 gmailctl apply -y
 # Everyday commands whose quotes or URLs hold ; & | ( and a glob character: not a path to gmailctl.
 allow	grep -E "error|warn.*" /workspace/app.log

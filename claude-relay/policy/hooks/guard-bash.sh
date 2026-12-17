@@ -217,13 +217,14 @@ fi
 # export, download, debug, version, help, after the literal global flags) runs without confirmation; anything else,
 # whatever its spelling (quotes, escapes, a variable), is confirmed: apply, edit, init write to the filters, labels or
 # authorisation. Any other path to a gmailctl binary (relative, glob, another folder) skips the wrapper: refused.
-# Assignments before the command take any value, quoted or not (`X=$Y`, `PATH=$PWD:$PATH`, `X="a b"`): a value is
-# never a command word. A substitution inside one (`X=$(gmailctl …)`) is still caught by its own `(`.
-CP="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=([^[:space:]\"']|\"[^\"]*\"|'[^']*')*[[:space:]]+)*"
+# CP0: command position with no assignment before the command. CP: the same, after assignments with any value,
+# quoted or not (`X=$Y`, `PATH=$PWD:$PATH`, `X="a b"`), to find a command word hidden behind them.
+CP0="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*"
+CP="${CP0}([A-Za-z_][A-Za-z0-9_]*=([^[:space:]\"']|\"[^\"]*\"|'[^']*')*[[:space:]]+)*"
 GMX='(/usr/local/bin/)?gmailctl'
 # A `$` right after the name (`gmailctl${IFS}apply`) ends it too: the expansion is a word separator.
 GMEND="([[:space:];&|)\"'\`\$]|\$)"
-GMR="${CP}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
+GMR="${CP0}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
 # Each replacement ends with `;`, so whatever followed (`;`, `&&`, `|`…) still starts a new command, and the scan is
 # repeated until nothing changes, so chained literal reads are all recognised. sed failing: every gmailctl confirmed.
 gm_neutralise() { # <regex> <replacement> <text>
@@ -237,6 +238,12 @@ gm_neutralise() { # <regex> <replacement> <text>
   printf '%s\n' "$t"
 }
 gmw=$(gm_neutralise "$GMR" '; ro-gm ;' "$cmd") || gmw=$cmd
+# An assignment anywhere before a gmailctl word (`PATH=. gmailctl export`, `X=a\\ b gmailctl apply`, `a[0]+=1 …`,
+# `export PATH=…; gmailctl …`) can change which binary runs: always confirmed, reads included. Only the literal
+# reads above, with nothing assigned on the line, run without confirmation.
+if grep -Eq "(^|[[:space:];&|(\`{])[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=.*(^|[^A-Za-z0-9_./-])gmailctl([^A-Za-z0-9_.-]|\$)" <<<"$cmd"; then
+  ask "gmailctl after a variable assignment (PATH or another one can change which binary runs): check the exact command"
+fi
 if grep -Eq "${CP}${GMX}${GMEND}" <<<"$gmw"; then
   ask "gmailctl other than a literal diff/test/export/download/debug/version/help (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
 fi
