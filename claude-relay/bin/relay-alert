@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Alerte du relais pour l'opérateur : toujours dans `docker logs` (stdout du PID 1), et dans Slack (#alerts, sous
+# le nom syno-butler, bot de l'app « Agents ») si le secret slack_agents_bot_token est posé
+# (scripts/set-secret.sh slack_agents_bot_token slack-agents-bot → SLACK_AGENTS_BOT_TOKEN).
+# Le jeton passe à curl par sa configuration sur stdin, jamais en argument.
+# Code : 0 envoyée dans Slack, 2 journal seul (pas de jeton), 1 échec Slack.
+# Usage : relay-alert <message>   Variables : RELAY_ALERT_CHANNEL (défaut #alerts, nom ou ID),
+# RELAY_ALERT_USERNAME (défaut syno-butler), SLACK_API_BASE (défaut https://slack.com/api).
+set -uo pipefail
+
+msg="$*"
+log() {
+  local m
+  m="[relay-alert $(date -u +%FT%TZ)] $*"
+  printf '%s\n' "$m"
+  printf '%s\n' "$m" >/proc/1/fd/1 2>/dev/null || true
+}
+log "$msg"
+
+token=${SLACK_AGENTS_BOT_TOKEN:-}
+if [ -z "$token" ]; then
+  log "no Slack bot token (secret slack_agents_bot_token): alert logged only"
+  exit 2
+fi
+payload=$(jq -cn --arg c "${RELAY_ALERT_CHANNEL:-#alerts}" --arg u "${RELAY_ALERT_USERNAME:-syno-butler}" \
+  --arg t "$msg" '{channel: $c, username: $u, text: $t}')
+# Configuration curl sur stdin (printf est un builtin : le jeton n'est jamais en argument ; le message, non secret,
+# passe par les arguments de jq).
+resp=$(printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json; charset=utf-8"\ndata = %s\n' \
+  "$token" "$(jq -rn --arg p "$payload" '$p | @json')" |
+  curl -sS --max-time 10 -K - "${SLACK_API_BASE:-https://slack.com/api}/chat.postMessage" 2>&1)
+if jq -e '.ok == true' >/dev/null 2>&1 <<<"$resp"; then
+  exit 0
+fi
+log "warning: Slack post failed ($(jq -r '.error // "no answer"' 2>/dev/null <<<"$resp" || echo "no answer"))"
+exit 1

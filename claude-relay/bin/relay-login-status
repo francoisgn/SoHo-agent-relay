@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# État du login claude.ai du relais (issue #23), lu dans les métadonnées de .credentials.json : dates seulement,
+# jamais un jeton. Le jeton de rafraîchissement a une durée de vie fixe (~30 jours) ; ensuite seul un nouveau
+# `claude auth login` rouvre les sessions Remote Control.
+# Usage : relay-login-status [fichier]   (défaut : $RELAY_CREDS, sinon ~/.claude/.credentials.json)
+# Sortie (une ligne) et code :
+#   ok <jours>       0   plus de 3 jours restants (« ok unknown » : pas de date d'expiration dans le fichier)
+#   expiring <jours> 0   3 jours ou moins (jours entiers restants, 0 = moins d'un jour)
+#   ended <raison>   1   login terminé (loginEnded), jeton de rafraîchissement expiré (« expired »), ou jetons
+#                        vidés par un rafraîchissement refusé (révocation : « cleared », sans loginEnded)
+#   missing          1   pas de fichier, ou fichier illisible
+# RELAY_NOW_MS fixe l'horloge (tests).
+set -euo pipefail
+
+creds=${1:-${RELAY_CREDS:-$HOME/.claude/.credentials.json}}
+now=${RELAY_NOW_MS:-$(($(date +%s) * 1000))}
+
+[ -r "$creds" ] || { echo missing; exit 1; }
+# shellcheck disable=SC2016  # jq program, not shell
+res=$(jq -r --argjson now "$now" '
+  (.loginEnded // .claudeAiOauth.loginEnded) as $le
+  | .claudeAiOauth.refreshTokenExpiresAt as $r
+  | if $le != null and $le != false then "ended \($le | tostring | gsub("[^A-Za-z0-9_-]"; ""))"
+    elif (.claudeAiOauth.refreshToken // "") == "" and (.claudeAiOauth.accessToken // "") == "" then "ended cleared"
+    elif ($r | type) != "number" or $r == 0 then "ok unknown"
+    elif $r <= $now then "ended expired"
+    else (($r - $now) / 86400000 | floor) as $d
+      | if ($r - $now) <= 3 * 86400000 then "expiring \($d)" else "ok \($d)" end
+    end' "$creds" 2>/dev/null) || { echo missing; exit 1; }
+[ -n "$res" ] || { echo missing; exit 1; }
+echo "$res"
+case $res in ended*) exit 1 ;; esac
+exit 0

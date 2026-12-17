@@ -87,6 +87,10 @@ if [ -n "${RELAY_ACME_DOMAIN:-}" ]; then
   ) &
 fi
 
+# Login claude.ai (issue #23) : alerte 3 jours puis 1 jour avant la fin du jeton de rafraîchissement, puis à la fin
+# (bin/relay-login-watch, toutes les 6 h ; docker logs, et Slack #alerts si slack_agents_bot_token est posé).
+relay-login-watch &
+
 backoff=10
 while true; do
   unset CLAUDE_CODE_OAUTH_TOKEN
