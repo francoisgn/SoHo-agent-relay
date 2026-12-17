@@ -53,7 +53,7 @@ question. The configuration here is meant to be copied and adapted to other home
 | README standard (Excalidraw diagram, progress table, `readme-check.py`, `/readme-update`) | The README is hand-written, with its own header image and Excalidraw diagrams (`docs/assets/src/`) |
 | Reusable workflows (`harness.yml`: labels, issue and PR hygiene, settings as code, AI review) and `harness-sync.yml` | Not needed on a repository this small (decision 2026-11-27); the repository's own CI replays pre-commit and gitleaks |
 | `/feedback-triage` and the feedback form | Made for app user feedback |
-| Lot and compliance templates, Excalidraw architecture seed, CodeRabbit (`.coderabbit.yaml`) | No lot plan; the `adversarial-reviewer` agent is the second review |
+| Lot and compliance templates, Excalidraw architecture seed | No lot plan |
 | Docs on positioning, AI layers, software factory, ADRs, FinOps, stewards, compliance, review service, usage | Background reading, available in the harness repository; not worth vendoring |
 | `pre-commit-secrets.sh` | gitleaks already runs through pre-commit |
 
