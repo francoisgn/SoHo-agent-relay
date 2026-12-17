@@ -87,9 +87,13 @@ pre-commit run gitleaks-history --hook-stage manual            # gitleaks over t
   protection are GitHub settings of the repository; `pre-commit-autoupdate.yml` bumps the hook versions weekly.
 - CodeRabbit: `coderabbit-trigger.yml` posts `@coderabbitai review` once when a PR to `main` becomes ready (under 10
   stars CodeRabbit does not review on its own); never on later pushes: ask again by hand with the same comment. It
-  needs the secret `CODERABBIT_TRIGGER_TOKEN` (fine-grained token of the owner, "Pull requests: write"; CodeRabbit
-  ignores `github-actions[bot]`), set by the operator; without it the job only prints a notice, and with an expired or revoked one a warning: the job
-  never fails. Not a required check.
+  needs the secret `CODERABBIT_TRIGGER_TOKEN` (one fine-grained token of the operator shared by the operator's
+  public repositories that use the trigger, "Pull requests: read and write" only, kept in the operator's keychain,
+  service `github-coderabbit-trigger`, and KeePass; CodeRabbit ignores `github-actions[bot]`), set by the operator;
+  without it the job only prints a notice, and with an expired or revoked one a warning: the job never fails. Not a
+  required check. The free tier allows about 1 review per hour (CodeRabbit's review footer): the allowance, like the
+  chat-message limit, is shared by all the owner's repositories, and a request over it is dropped, not queued; ask
+  again with `@coderabbitai review` after the time CodeRabbit gives.
 
 ## Project-specific labels
 
