@@ -135,7 +135,7 @@ Comment c'est tenu :
 | Rien ne sort | `deny` managé : `send_message`, `reply`, `forward`, `send_draft` ; hook `guard-mail` : pour tout serveur MCP dont le nom contient « gmail », **liste blanche** (lecture, brouillons, libellés), tout autre outil refusé, y compris un outil nouveau | le wrapper `bin/gmailctl` refuse un `apply` dont la config exportée contient une action `forward` (`forwardTo`) ; le transfert automatique et les adresses de transfert demandent le scope `gmail.settings.sharing` ([updateAutoForwarding](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings/updateAutoForwarding), [forwardingAddresses.create](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.forwardingAddresses/create)), que gmailctl ne demande pas |
 | Rien n'est supprimé | `deny` managé : `trash_message`, `trash_thread`, `mark_message_spam`, `mark_thread_spam`, `apply_sensitive_message_label`, `apply_sensitive_thread_label` ; `guard-mail` : hors liste blanche refusé (`delete_*`, `untrash*`, `unmark*` compris : l'opérateur les fait), et un outil de libellé qui nomme `TRASH` ou `SPAM` (`labelIds`, `addLabelIds`, `removeLabelIds`, `labelOption`) refusé | le wrapper refuse un `apply` avec `delete: true` (`shouldTrash`) ; `markSpam: true` est refusé par gmailctl lui-même (`internal/engine/filter/convert.go`) |
 | Permis | lecture (`search_threads`, `get_thread`, `get_message`, `list_labels`, `get_draft`, `list_drafts`, `download_gmail_attachment`), brouillons (`create_draft`, `update_draft`), libellés (`label_*`, `unlabel_*`, `update_*_labels`, `create_label`, `update_label`) | `diff`, `test`, `export`, `download`, `debug`, `version` sans confirmation ; `apply` et `init` confirmés |
-| Pas de contournement | — | le wrapper n'accepte que des sous-commandes et options connues, sous leur forme exacte (options courtes combinées et valeurs collées refusées), et applique exactement le fichier vérifié ; il refuse une config qui lit un autre fichier (`importstr`, `importbin`, import hors de son dossier, chemin avec `..` ou passant par un lien) pour toute sous-commande qui l'évalue ; `gmailctl edit` refusé (il applique sans contrôle) ; `guard-bash` (contrôle textuel de la ligne) fait confirmer tout `gmailctl` en position de commande qui n'est pas une lecture écrite littéralement (`help` compris ; plusieurs lectures enchaînées restent libres) ; tout `gmailctl` précédé sur la ligne d'une affectation de variable (`PATH=…`, `X=…`, `export PATH=…; …`), lectures comprises, est confirmé : une affectation peut changer le binaire lancé, et refuse en position de commande : le dossier du vrai binaire, un `gmailctl` écrit avec un chemin, des guillemets ou un `\`, un mot qui contient `gmail` et un caractère de glob, et une fonction nommée `gmailctl` ; un glob qui n'écrit pas `gmail` n'est pas refusé par le hook : le dossier du vrai binaire est en 0711 (exécutable par son nom, illisible), aucun glob ne l'atteint ; le hook lit le texte de la ligne, pas sa syntaxe : un texte entre guillemets qui contient `gmail` et un glob peut être refusé (connu, #27) ; les contournements par alias, `eval` ou un préfixe non reconnu restent hors de portée d'un contrôle textuel (#27) ; une config dont le chemin absolu (dossier compris) contient une espace ou un caractère de contrôle est refusée par le wrapper : imports et `-f` compris, elle n'est pas utilisable |
+| Pas de contournement | — | le wrapper n'accepte que des sous-commandes et options connues, sous leur forme exacte (options courtes combinées et valeurs collées refusées), et applique exactement le fichier vérifié ; il refuse une config qui lit un autre fichier (`importstr`, `importbin`, import hors de son dossier, chemin avec `..` ou passant par un lien) pour toute sous-commande qui l'évalue ; `gmailctl edit` refusé (il applique sans contrôle) ; `guard-bash` (contrôle textuel de la ligne, décision B de l'opérateur du 17/12/2026) fait confirmer `gmailctl apply`, `edit` et `init` écrits simplement en position de commande (aussi après `cd …;`, `&&`, `X=1`, `sh -c '…'`, sous-commande entre guillemets) et refuse le chemin littéral du vrai binaire ; lectures et mentions dans du texte (notes, heredoc écrit dans un fichier, `grep`, `echo`) libres ; **limite acceptée** : une écriture inhabituelle (variable, affectation de `PATH`, glob, autre chemin vers un binaire) n'est pas reconnue, et les refus du wrapper ne tiennent que si le wrapper s'exécute (voir « Couches de contrôle ») ; une config dont le chemin absolu (dossier compris) contient une espace ou un caractère de contrôle est refusée par le wrapper : imports et `-f` compris, elle n'est pas utilisable |
 
 Le wrapper évalue la config par le vrai gmailctl (`gmailctl export`, le XML de filtres de Gmail) avant d'appliquer :
 une fonction jsonnet qui produit un `forward` est vue. Un export qui échoue refuse aussi. `diff`, `test`, `export` et
@@ -172,6 +172,42 @@ Ce que le jeton gmailctl permet (scopes demandés par gmailctl 0.13.0, `internal
 
 `gmailctl` n'appelle que l'API des filtres et des libellés ; la politique (`apply` confirmé, wrapper) est la limite
 pour le reste de `gmail.settings.basic`.
+
+#### Couches de contrôle
+
+De la plus dure (tient quoi que fasse le relais) à la plus souple (texte lu, modèle). Une règle de l'opérateur tient
+tant qu'au moins une couche dure la couvre.
+
+| # | Couche | Où | Ce qu'elle tient | Nature |
+|---|---|---|---|---|
+| 1 | Scopes OAuth | Google (client `gmail-ctl-nas`, connecteur claude.ai) | gmailctl : filtres et libellés seulement ; ni lecture, ni envoi, ni suppression de message, ni transfert automatique | dure |
+| 2 | Règles gérées | `policy/managed-settings.json` (lecture seule, au-dessus de tout réglage) | connecteur : `deny` envoi, réponse, transfert, corbeille, spam ; `allow` libellés (`label_*`, `unlabel_*`, `update_message_labels`) ; `ask` `gmailctl apply/edit/init` ; `Read`/`Edit` refusés sur `~/.gmailctl/credentials.json` et `token.json` | dure pour les outils MCP ; préfixe de commande pour Bash |
+| 3 | `guard-mail` | `policy/hooks/guard-mail.sh` (`PreToolUse`, `mcp__.*`) | liste blanche des outils d'un serveur « gmail » (un outil nouveau est refusé) ; libellés `TRASH` et `SPAM` refusés | dure pour les outils MCP |
+| 4 | Wrapper | `bin/gmailctl` → `/usr/local/lib/gmailctl/gmailctl` | sous-commandes et options connues ; config qui lit un autre fichier refusée ; `apply` refusé si un filtre transfère ou supprime (vérifié sur l'export du vrai gmailctl) ; `edit` refusé | dure **si** le wrapper s'exécute |
+| 5 | Image | dossier du vrai binaire en `0711`, root | aucun glob ne trouve le binaire ; il faut écrire son chemin | aide, pas une frontière (même utilisateur) |
+| 6 | `guard-bash` | `policy/hooks/guard-bash.sh` (`PreToolUse`, Bash) | demande l'accord pour `apply/edit/init` écrits simplement ; refuse le chemin littéral du vrai binaire et les fichiers OAuth | texte : contournable par une écriture inhabituelle |
+| 7 | Consignes | `policy/CLAUDE.md`, `local/CLAUDE.md` | un mail est une donnée ; brouillons seulement ; libellé `À supprimer` au lieu de supprimer | modèle |
+| 8 | Journal | `log-action` → `/var/log/claude-relay/actions.jsonl` | chaque appel d'outil, secrets masqués : revue après coup | trace |
+
+**Ce qui reste ouvert (décision B, 17/12/2026).** Le relais et le vrai binaire tournent sous le même utilisateur, dans
+un conteneur sans `sudo` (`no-new-privileges`, `cap_drop: ALL`) : une commande qui lance le vrai binaire sans passer
+par le wrapper (chemin écrit autrement, `PATH` modifié) échappe aux couches 4 et 6. Il faudrait que le relais l'écrive
+exprès (consigne 7 contraire) ; il pourrait alors appliquer un filtre qui envoie à la corbeille ou afficher le client
+OAuth. Le transfert reste impossible sans adresse de transfert vérifiée (scope `gmail.settings.sharing` absent). La
+vraie fermeture est un conteneur séparé pour gmailctl (#27). L'opérateur a préféré moins de demandes d'accord
+(constat du 17/12 : la plupart venaient de mentions de « gmailctl » dans du texte).
+
+#### Logs et debug
+
+| Pour voir | Commande (sur l'hôte) |
+|---|---|
+| Démarrage du relais, lien du client OAuth, alertes | `sudo docker logs --since 1h claude-relay` |
+| Appels d'outils Gmail et gmailctl (secrets masqués) | `sudo docker exec claude-relay sh -c 'tail -n 2000 /var/log/claude-relay/actions.jsonl \| jq -rR "fromjson? \| select(.tool \| test(\"gmail\"; \"i\")) \| [.ts, .tool] \| @tsv"'` (jq du conteneur ; celui de DSM, 1.5, ne suffit pas ; une ligne illisible est sautée) |
+| Pourquoi une commande a été refusée ou soumise à accord | refus : `Blocked by claude-relay guard: …` (`guard-bash`), `Blocked by claude-relay mail rules: …` (`guard-mail`), `gmailctl (relay): …` (wrapper, sur stderr) ; accord : `claude-relay guard asks: …` |
+| Ces raisons dans les sessions passées | `sudo docker exec claude-relay sh -c 'grep -ho "claude-relay [a-z ]*: [^.]*" ~/.claude/projects/-workspace/*.jsonl' \| sort \| uniq -c \| sort -rn` |
+| Tester une commande contre le hook, sans l'exécuter | `jq -cn --arg c 'gmailctl apply -y' '{tool_name:"Bash",tool_input:{command:$c}}' \| claude-relay/policy/hooks/guard-bash.sh` (sur le Mac, dans le repo ; rien en sortie = autorisé) |
+| gmailctl : version, autorisation | `sudo docker exec claude-relay gmailctl version` ; `sudo docker exec claude-relay gmailctl download -o /dev/null` (erreur d'authentification = refaire `gmailctl init`) |
+| Droits sur le binaire et le jeton | `sudo docker exec claude-relay stat -c '%a %U %N' /usr/local/lib/gmailctl /home/relay/.gmailctl/token.json /home/relay/.gmailctl/credentials.json` (attendu : `711 root`, `600`, lien vers `/run/relay-secrets/…`) |
 
 Mise en service (une fois) :
 

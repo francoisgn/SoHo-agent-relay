@@ -211,56 +211,29 @@ fi
 if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
   deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
 fi
-# gmailctl, in command position only (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
-# such as sudo/env/xargs/command/exec, or inside `sh -c '…'`), so that a mere mention (grep, a URL, a title) is free.
-# Only a bare `gmailctl` or /usr/local/bin/gmailctl (the wrapper) followed by a literal read subcommand (diff, test,
-# export, download, debug, version, help, after the literal global flags) runs without confirmation; anything else,
-# whatever its spelling (quotes, escapes, a variable), is confirmed: apply, edit, init write to the filters, labels or
-# authorisation. Any other path to a gmailctl binary (relative, glob, another folder) skips the wrapper: refused.
-# CP0: command position with no assignment before the command. CP: the same, after assignments with any value,
-# quoted or not (`X=$Y`, `PATH=$PWD:$PATH`, `X="a b"`), to find a command word hidden behind them.
+# gmailctl (operator's decision B, 2026-12-17): only its writes are confirmed, when written plainly in command position
+# (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper such as sudo/env/xargs/command,
+# or inside `sh -c '…'`): `gmailctl [--config …|--color …] apply|edit|init`, also /usr/local/bin/gmailctl. Reads
+# (diff, test, export, download, debug, version, help, --help) and any mention of gmailctl in text (notes, heredocs,
+# grep, echo) run without confirmation. Known limit, accepted: an unusual spelling (quotes, a variable, an assignment,
+# another path to a binary) is not recognised here, and the wrapper's refusals (forward, delete, files read by the
+# config) hold only when the wrapper runs. Layers and limits: README, « Gmail : couches de contrôle ».
 CP0="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*"
-CP="${CP0}([A-Za-z_][A-Za-z0-9_]*=([^[:space:]\"']|\"[^\"]*\"|'[^']*')*[[:space:]]+)*"
-GMX='(/usr/local/bin/)?gmailctl'
-# A `$` right after the name (`gmailctl${IFS}apply`) ends it too: the expansion is a word separator.
-GMEND="([[:space:];&|)\"'\`\$]|\$)"
-GMR="${CP0}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
-# Each replacement ends with `;`, so whatever followed (`;`, `&&`, `|`…) still starts a new command, and the scan is
-# repeated until nothing changes, so chained literal reads are all recognised. sed failing: every gmailctl confirmed.
-gm_neutralise() { # <regex> <replacement> <text>
-  local t=$3 n i=0
-  while [ "$i" -lt 50 ]; do
-    n=$(sed -E "s#$1#$2#" <<<"$t") || return 1
-    [ "$n" = "$t" ] && break
-    t=$n
-    i=$((i + 1))
-  done
-  printf '%s\n' "$t"
-}
-gmw=$(gm_neutralise "$GMR" '; ro-gm ;' "$cmd") || gmw=$cmd
-# An assignment anywhere before a gmailctl word (`PATH=. gmailctl export`, `X=a\\ b gmailctl apply`, `a[0]+=1 …`,
-# `export PATH=…; gmailctl …`) can change which binary runs: always confirmed, reads included. Only the literal
-# reads above, with nothing assigned on the line, run without confirmation.
-if grep -Eq "(^|[[:space:];&|(\`{])[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=.*(^|[^A-Za-z0-9_./-])gmailctl([^A-Za-z0-9_.-]|\$)" <<<"$cmd"; then
-  ask "gmailctl after a variable assignment (PATH or another one can change which binary runs): check the exact command"
-fi
-if grep -Eq "${CP}${GMX}${GMEND}" <<<"$gmw"; then
-  ask "gmailctl other than a literal diff/test/export/download/debug/version/help (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
-fi
-gmx=$(gm_neutralise "${CP}${GMX}${GMEND}" '; ok-gm ;' "$gmw") || gmx=$cmd
-# What is left in command position must not reach a gmailctl binary another way. Refused command words:
-#   - gmailctl spelled with a path, quotes or backslashes (./gmailctl, /opt/x/gmailctl, "gmailctl", \gmailctl, gm""ailctl);
-#   - a word holding gmail and a glob character;
-#   - a function named gmailctl.
-# A glob that does not spell gmail cannot reach the real binary: its folder is 0711 (unlistable) in the image.
-# Words inside quotes are not command words, but the hook reads text: `"a|gmailctl"` would be refused too.
-GW='[^[:space:];&|()]*'
-Q="[\"'\\\\]*"
-QW="${Q}g${Q}m${Q}a${Q}i${Q}l${Q}c${Q}t${Q}l${Q}"
-WEND='([[:space:];&|)$]|$)'
-if grep -Eq "${CP}${GW}${QW}${WEND}|${CP}${GW}(gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx" \
-  || grep -Eq "${CP}(function[[:space:]]+)?${QW}[[:space:]]*(\(|\{)|(^|[[:space:];&|(])function[[:space:]]+${QW}" <<<"$cmd"; then
-  deny "a command word that reaches a gmailctl binary by another path, a glob, quotes or a function skips the wrapper's mail checks. Run 'gmailctl'"
+# Plain assignments before the command (`X=1 gmailctl apply`) and a quoted subcommand (`gmailctl 'apply'`) are seen.
+GMW="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(/usr/local/bin/)?gmailctl[[:space:]]+((--config[[:space:]]+[^[:space:];&|]+|--config=[^[:space:];&|]+|--color([[:space:]]+|=)[a-z]+|--color)[[:space:]]+)*[\"']?(apply|edit|init)([[:space:];&|)\"'\`]|\$)"
+# The body of a heredoc with a quoted delimiter written into a file by cat or tee (`cat > notes.md <<'EOF'`) is text,
+# never run: left out of this check. A heredoc piped, substituted or given to anything else (a shell, python…) is read.
+gmt=$(awk '
+  d != "" { if ($0 == d || (dash && sub(/^\t+/, "") && $0 == d)) d = ""; next }
+  { print }
+  match($0, /(^|[;&|({[:space:]])(cat|tee)([[:space:]][^<]*)?<<-?[[:space:]]*["\047][A-Za-z_][A-Za-z0-9_]*["\047]/) {
+    t = substr($0, RSTART, RLENGTH); dash = (t ~ /<<-/)
+    # Only into a file: no pipe, no substitution, and cat redirected (`> f`) or tee given a file.
+    if ($0 ~ /[|`]|\$\(/ || (t ~ /cat/ && $0 !~ />/)) next
+    sub(/.*<<-?[[:space:]]*["\047]/, "", t); sub(/["\047]$/, "", t); d = t
+  }' <<<"$cmd") || gmt=$cmd
+if grep -Eq "$GMW" <<<"$gmt"; then
+  ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
