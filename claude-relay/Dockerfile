@@ -16,6 +16,10 @@ ARG RELAY_GID=1500
 # acme.sh (certificat du NAS, bin/relay-acme) : archive de la release officielle, SHA-256 vérifié.
 ARG ACME_SH_VERSION=3.1.7
 ARG ACME_SH_SHA256=1b674f31aab8844e0ed770d4a5907a777d259f58b476c5f9334cc846832081e7
+# gmailctl (Gmail filters and labels as code): official release archive, linux_amd64 (the NAS is x86_64),
+# SHA-256 from the release's checksums.txt. Bump both together.
+ARG GMAILCTL_VERSION=0.13.0
+ARG GMAILCTL_SHA256=a1d483cf4276f00eb9e4923a1db69ed8fe4b5880448e1021437bf74fa7b100b7
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -53,6 +57,19 @@ RUN curl -fsSL -o /tmp/acme.tar.gz \
       "acme.sh-${ACME_SH_VERSION}/deploy" "acme.sh-${ACME_SH_VERSION}/LICENSE.md" \
  && chmod 0755 /opt/acme.sh/acme.sh \
  && rm -f /tmp/acme.tar.gz
+
+# gmailctl: a static Go binary in /usr/local/lib/gmailctl; `gmailctl` on the PATH is the wrapper bin/gmailctl, which
+# refuses an apply that forwards or deletes mail. Its state (OAuth token, filters config) lives in the persistent
+# home (~/.gmailctl); its OAuth client is linked from /run/relay-secrets by bin/relay-loop. The folder is 0711: the
+# relay can run the binary by its full name (the wrapper does) but cannot list the folder, so no glob reaches it.
+RUN curl -fsSL -o /tmp/gmailctl.tar.gz \
+      "https://github.com/mbrt/gmailctl/releases/download/v${GMAILCTL_VERSION}/gmailctl_${GMAILCTL_VERSION}_linux_amd64.tar.gz" \
+ && echo "${GMAILCTL_SHA256}  /tmp/gmailctl.tar.gz" | sha256sum -c - \
+ && install -d -m 0711 /usr/local/lib/gmailctl \
+ && tar -xzf /tmp/gmailctl.tar.gz -C /usr/local/lib/gmailctl gmailctl \
+ && chown root:root /usr/local/lib/gmailctl/gmailctl \
+ && chmod 0755 /usr/local/lib/gmailctl/gmailctl \
+ && rm -f /tmp/gmailctl.tar.gz
 
 # Claude Code (npm, version épinglée) ; Bun optionnel (le paquet npm choisit le binaire
 # « baseline » sans AVX2, nécessaire sur les vieux Celeron/Atom).

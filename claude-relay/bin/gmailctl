@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# gmailctl wrapper: the operator's mail rules (decisions of 2026-12-16) checked before gmailctl runs.
+#   - Only known subcommands and flags, in their exact forms, are accepted (fail closed): anything else, combined
+#     short flags (-yf) or attached values (-fFILE) included, is refused.
+#   - Every subcommand that evaluates a config (diff, test, export, debug, apply) gets one explicit file, resolved
+#     here, and that file and everything it imports must stay in the config's folder: no importstr, no importbin,
+#     no import that leaves the folder (a link included), only .jsonnet / .libsonnet files.
+#   - apply: the config is first exported to Gmail's filter XML by the real gmailctl (the jsonnet fully evaluated),
+#     and refused if a filter forwards (forwardTo) or deletes (shouldTrash), or if the export fails. Then exactly
+#     the checked file is applied. Marking as spam is refused by gmailctl itself.
+#   - edit: refused (it applies without this check). Edit the file, then `gmailctl diff` and `gmailctl apply -f`.
+# Limit: the file is checked, then read again by gmailctl (time of check, time of use). Not a security boundary:
+# guard-bash refuses commands that name the real binary.
+set -euo pipefail
+# Empty arrays expand as ${a[@]+"${a[@]}"}: bash 3.2 (macOS, where the tests also run) treats them as unset.
+
+REAL=/usr/local/lib/gmailctl/gmailctl
+
+ko() {
+  printf 'gmailctl (relay): %s\n' "$*" >&2
+  exit 1
+}
+
+args=("$@")
+nargs=${#args[@]}
+globals=() # accepted global flags, passed on as given
+cfgdir=""
+color_set=0
+sub=""
+file=""
+flags=() # accepted subcommand flags, passed on as given (without -f)
+
+# A global flag, wherever it appears. Sets $used to the number of words taken (0: not a global flag).
+global_flag() {
+  local a=$1 next=${2-}
+  used=0
+  case "$a" in
+    --config)
+      [ "$#" -ge 2 ] || ko "--config needs a folder"
+      [ -z "$cfgdir" ] || ko "--config given twice"
+      cfgdir=$next
+      globals+=(--config "$next")
+      used=2
+      ;;
+    --config=*)
+      [ -z "$cfgdir" ] || ko "--config given twice"
+      cfgdir=${a#--config=}
+      globals+=("$a")
+      used=1
+      ;;
+    --color | --color=always | --color=never | --color=auto)
+      [ "$color_set" = 0 ] || ko "--color given twice"
+      color_set=1
+      globals+=("$a")
+      used=1
+      ;;
+  esac
+}
+
+i=0
+while [ "$i" -lt "$nargs" ]; do
+  a=${args[$i]}
+  if [ $((i + 1)) -lt "$nargs" ]; then global_flag "$a" "${args[$((i + 1))]}"; else global_flag "$a"; fi
+  if [ "$used" -gt 0 ]; then
+    i=$((i + used))
+    continue
+  fi
+  case "$a" in
+    -*) ko "option '$a' is not accepted before the subcommand" ;;
+    *)
+      sub=$a
+      i=$((i + 1))
+      break
+      ;;
+  esac
+done
+
+case "$sub" in
+  "" | help | version | init) ;;
+  diff | test | export | debug | apply | download) ;;
+  edit) ko "'edit' applies without the relay's check: edit the config file, then 'gmailctl diff' and 'gmailctl apply -f <file>'" ;;
+  *) ko "subcommand '$sub' is not accepted" ;;
+esac
+
+# help, version, init: nothing evaluated, passed through (init is the operator's, confirmed by the policy).
+case "$sub" in "" | help | version | init) exec "$REAL" "$@" ;; esac
+
+# The subcommand's flags, in their exact forms only.
+while [ "$i" -lt "$nargs" ]; do
+  a=${args[$i]}
+  has_next=0
+  [ $((i + 1)) -lt "$nargs" ] && has_next=1
+  if [ "$has_next" = 1 ]; then global_flag "$a" "${args[$((i + 1))]}"; else global_flag "$a"; fi
+  if [ "$used" -gt 0 ]; then
+    i=$((i + used))
+    continue
+  fi
+  takes="" # "file" | "value" | "flag"
+  case "$sub:$a" in
+    diff:-f | diff:--filename | test:-f | test:--filename | export:-f | export:--filename | debug:-f | debug:--filename | \
+      apply:-f | apply:--filename) takes="file" ;;
+    diff:--filename=* | test:--filename=* | export:--filename=* | debug:--filename=* | apply:--filename=*)
+      [ -z "$file" ] || ko "the config file is given twice"
+      file=${a#--filename=}
+      [ -n "$file" ] || ko "empty config file name"
+      i=$((i + 1))
+      continue
+      ;;
+    diff:--debug | apply:--debug | apply:-y | apply:--yes | apply:-r | apply:--remove-labels | apply:--yolo | export:--yolo)
+      takes=flag
+      ;;
+    diff:--context | apply:--diff-context) takes=number ;;
+    diff:--context=* | apply:--diff-context=*)
+      [[ ${a#*=} =~ ^[0-9]+$ ]] || ko "'$a' needs a number"
+      takes=flag
+      ;;
+    export:-o | export:--output | download:-o | download:--output) takes=value ;;
+    export:--output=* | download:--output=*) takes=flag ;;
+    *) ko "'$a' is not accepted for '$sub' (combined short flags and attached values are refused: write -y -f FILE)" ;;
+  esac
+  case "$takes" in
+    flag)
+      flags+=("$a")
+      i=$((i + 1))
+      ;;
+    number)
+      [ "$has_next" = 1 ] && [[ ${args[$((i + 1))]} =~ ^[0-9]+$ ]] || ko "'$a' needs a number"
+      flags+=("$a" "${args[$((i + 1))]}")
+      i=$((i + 2))
+      ;;
+    value)
+      [ "$has_next" = 1 ] || ko "'$a' needs a value"
+      flags+=("$a" "${args[$((i + 1))]}")
+      i=$((i + 2))
+      ;;
+    file)
+      [ "$has_next" = 1 ] || ko "'$a' needs a file"
+      [ -z "$file" ] || ko "the config file is given twice"
+      file=${args[$((i + 1))]}
+      [ -n "$file" ] || ko "empty config file name"
+      i=$((i + 2))
+      ;;
+  esac
+done
+
+# download reads Gmail and writes the current filters: no config evaluated.
+if [ "$sub" = download ]; then
+  exec "$REAL" ${globals[@]+"${globals[@]}"} download ${flags[@]+"${flags[@]}"}
+fi
+
+# The file gmailctl would read by default (cmd/gmailctl/cmd/root_cmd.go, config.go): config.yaml or config.jsonnet in
+# --config, else ~/.gmailctl if it exists, else $XDG_CONFIG_HOME/gmailctl.
+if [ -z "$file" ]; then
+  dir=$cfgdir
+  if [ -z "$dir" ]; then
+    if [ -e "$HOME/.gmailctl" ]; then dir=$HOME/.gmailctl; else dir=${XDG_CONFIG_HOME:-$HOME/.config}/gmailctl; fi
+  fi
+  file=$dir/config.jsonnet
+  [ ! -e "$dir/config.yaml" ] || ko "only jsonnet configs are accepted ($dir/config.yaml found)"
+fi
+
+# The config and everything it imports: real files, .jsonnet / .libsonnet, inside the config's folder, no importstr
+# or importbin, every `import` a plain quoted path. Fails closed on anything unusual.
+resolve() { # <path> -> absolute path with links resolved, or nothing
+  realpath "$1" 2>/dev/null || true
+}
+# Every file is checked at the path gmailctl (jsonnet) will read, as written: no `..` component, no link anywhere on
+# the path (the written path must be its own resolved path), so the next imports resolve from the same folder here
+# and in gmailctl. Relative paths start from the physical working directory.
+as_written() { # <path> -> the absolute path as written, `.` components and repeated slashes removed
+  local p=$1
+  case "$p" in /*) ;; *) p="$(pwd -P)/$p" ;; esac
+  printf '%s\n' "$p" | sed -E 's#/+#/#g; :a
+s#/\./#/#g; ta
+s#/\.$##'
+}
+plain_path() { # <path as written> <what>: refuses whitespace or control characters, `..` and links
+  case "$1" in *[[:space:][:cntrl:]]*) ko "$2 has a space or a control character in its path" ;; esac
+  case "/$1/" in */../*) ko "$2 has a '..' in its path: $1" ;; esac
+  local w r
+  w=$(as_written "$1")
+  r=$(resolve "$w")
+  [ -n "$r" ] && [ -f "$r" ] || ko "$2 not found: $1"
+  [ "$r" = "$w" ] || ko "$2 is a link or goes through one (written $w, real $r): use the real path"
+  printf '%s\n' "$w"
+}
+top=$(plain_path "$file" "the config file") || exit 1
+case "$top" in *.jsonnet) ;; *) ko "the config must be a .jsonnet file: $file" ;; esac
+root=$(dirname "$top")
+seen="" # one checked path per line, matched as a whole line
+check_file() { # <absolute path, as written and real>
+  local f=$1 dir all plain p target
+  if [ -n "$seen" ] && grep -Fxq -- "$f" <<<"$seen"; then return 0; fi
+  seen="$seen$f"$'\n'
+  case "$f" in "$root"/*) ;; *) ko "the config reads a file outside its folder: $f" ;; esac
+  case "$f" in *.jsonnet | *.libsonnet) ;; *) ko "the config reads a file that is not .jsonnet or .libsonnet: $f" ;; esac
+  if grep -Eq 'import(str|bin)' "$f"; then ko "the config uses importstr or importbin: $f"; fi
+  all=$({ grep -Eo '(^|[^A-Za-z0-9_])import([^A-Za-z0-9_]|$)' "$f" || true; } | wc -l | tr -d ' ')
+  plain=$({ grep -Eo "(^|[^A-Za-z0-9_])import[[:space:]]*(\"[^\"\\\\]*\"|'[^'\\\\]*')" "$f" || true; } | wc -l | tr -d ' ')
+  [ "$all" = "$plain" ] || ko "unusual import syntax in $f: write import 'file.libsonnet'"
+  dir=$(dirname "$f")
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in /*) target=$p ;; *) target=$dir/$p ;; esac
+    target=$(plain_path "$target" "the import '$p' (in $f)") || exit 1
+    check_file "$target"
+  done < <({ grep -Eo "(^|[^A-Za-z0-9_])import[[:space:]]*(\"[^\"\\\\]*\"|'[^'\\\\]*')" "$f" || true; } |
+    sed -E "s/^.*import[[:space:]]*[\"']//; s/[\"']\$//")
+}
+check_file "$top"
+
+if [ "$sub" = apply ]; then
+  xml=$("$REAL" ${globals[@]+"${globals[@]}"} export --yolo -f "$top") || ko "the config does not export: apply refused"
+  if grep -Eq 'name="forwardTo"' <<<"$xml"; then
+    ko "a filter forwards mail (forward): nothing leaves the mailbox. Apply refused"
+  fi
+  if grep -Eq 'name="shouldTrash"' <<<"$xml"; then
+    ko "a filter deletes mail (delete: true): label it 'À supprimer' instead. Apply refused"
+  fi
+fi
+exec "$REAL" ${globals[@]+"${globals[@]}"} "$sub" ${flags[@]+"${flags[@]}"} -f "$top"

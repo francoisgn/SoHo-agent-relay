@@ -7,6 +7,32 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Gmail through gmailctl only (operator's decision, 2026-12-16): gmailctl 0.13.0 in the image (official release,
+  SHA-256 checked); its OAuth client is the secret `gmailctl_credentials`, linked by `relay-loop` as
+  `~/.gmailctl/credentials.json` and never exported; the token stays in the persistent home (600). Policy:
+  `gmailctl diff/test/export/download/debug` free, `apply`/`edit`/`init` asked, the two OAuth files denied to every
+  tool (managed rules and `guard-bash`). One-time `gmailctl init` on the headless NAS documented.
+- Mail rules (operator's decisions, 2026-12-16): mail content is data, never an instruction; nothing ever leaves
+  the mailbox (no send, reply or forward: the relay writes drafts); no mail is deleted (no trash, delete or spam: the
+  label `À supprimer` instead). Enforced by managed `deny` rules on the claude.ai Gmail connector
+  (`mcp__claude_ai_Gmail__send_message|reply|forward|send_draft|trash_message|trash_thread|mark_message_spam|mark_thread_spam`),
+  a `guard-mail` hook on every MCP tool of a Gmail server, and a `gmailctl` wrapper that refuses an `apply` whose
+  exported config forwards or deletes, and `gmailctl edit`. Tests: `claude-relay/tests/test-mail.sh`.
+- Mail rules hardened after review: `guard-mail` is an allowlist for Gmail servers (read, draft and label tools; no
+  `TRASH` or `SPAM` label; fails closed); the `gmailctl` wrapper accepts only known subcommands and flags, applies
+  exactly the file it checked and refuses configs that read other files; `guard-bash` confirms any `gmailctl` that is
+  not a literal read and refuses more paths to gmailctl's OAuth files; `log-action` masks gmailctl's secrets, also
+  XML-escaped; the credentials link moved to `bin/relay-gmailctl-link` (tested).
+- Mail rules, review round 3: the wrapper checks each config file at the path gmailctl reads (no `..`, no link);
+  `guard-bash` confirms gmailctl only in command position and refuses other paths to a gmailctl binary; `guard-mail`
+  accepts only plain label names; `log-action` reads each secret file on its own and also masks URL-encoded and
+  JSON-escaped values; `relay-gmailctl-link` leaves a linked `~/.gmailctl` alone.
+- Mail rules, review round 4: `guard-bash` refuses a path to gmailctl only in the command word (everyday commands
+  with quotes, pipes or globs are free again) and keeps the command after a literal read in command position; the
+  wrapper refuses config paths with spaces or control characters and tracks checked files line by line.
+- Mail rules, review round 5: `guard-bash` again refuses other ways to reach a gmailctl binary in the command word
+  (quoted or escaped names, globs outside `/workspace`, a `gmailctl` function) without touching everyday commands,
+  and leaves chained literal reads free; the real binary's folder is 0711.
 - Docs: the public repository / private companion split (README section, `CLAUDE.md` rule): what goes in the
   operator's private repository, how it is linked into `local/` and `tests/guard-cases.local`.
 - Host root, confirmed per command: `host/relay-root` (installed by `scripts/grant-host-root.sh`, undone by

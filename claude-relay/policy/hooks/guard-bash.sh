@@ -191,6 +191,77 @@ fi
 if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)|\.claude/channels|\.acme-relay' <<<"$cmd"; then
   deny "access to the relay's own credentials, policy, audit log or deployed files"
 fi
+# Gmail (gmailctl): its OAuth client (a link to /run/relay-secrets) and its user token live in ~/.gmailctl. Only
+# gmailctl reads them. Allowed: a plain `.gmailctl/<name>.jsonnet` or `.libsonnet` path (the filters config); refused:
+# any other mention of `.gmailctl` (the folder, `.`, braces, escapes, globs), a `.gmail…` glob, any `token.json`, a
+# hidden-folder glob in a home, and a recursive search over a whole home.
+gm=$(sed -E 's#\.gmailctl/+[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(jsonnet|libsonnet)([[:space:]"'"'"';&|)]|$)#gm-config\2#g' <<<"$cmd") || gm=$cmd
+# shellcheck disable=SC2016  # a regex: $HOME is matched literally
+H='(~|\$HOME|\$\{HOME\}|/home/[^/[:space:]"'"'"']+|/home)'
+if grep -Eq '\.gmailctl|\.gmail[^[:space:]/]*[][*?{}\\]|token\.json' <<<"$gm" \
+  || grep -Eq "${H}/+\.[^/[:space:]]*[][*?{}\\\\]" <<<"$cmd"; then
+  deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself; only ~/.gmailctl/<name>.jsonnet or .libsonnet may be named"
+fi
+if { grep -Eq "${B}(grep|egrep|fgrep)[[:space:]]+([^;&|]*[[:space:]])?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive)" <<<"$cmd" \
+  || grep -Eq "${B}(rg|ag|find)${E}" <<<"$cmd"; } \
+  && grep -Eq "[[:space:]\"'=]${H}/?([[:space:]\"';&|)]|\$)" <<<"$cmd"; then
+  deny "a search over a whole home reads the relay's credentials. Search a subfolder"
+fi
+# The real gmailctl binary skips the wrapper's mail rules (no forward, no delete): only the wrapper runs it.
+if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
+  deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
+fi
+# gmailctl, in command position only (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
+# such as sudo/env/xargs/command/exec, or inside `sh -c '…'`), so that a mere mention (grep, a URL, a title) is free.
+# Only a bare `gmailctl` or /usr/local/bin/gmailctl (the wrapper) followed by a literal read subcommand (diff, test,
+# export, download, debug, version, help, after the literal global flags) runs without confirmation; anything else,
+# whatever its spelling (quotes, escapes, a variable), is confirmed: apply, edit, init write to the filters, labels or
+# authorisation. Any other path to a gmailctl binary (relative, glob, another folder) skips the wrapper: refused.
+# CP0: command position with no assignment before the command. CP: the same, after assignments with any value,
+# quoted or not (`X=$Y`, `PATH=$PWD:$PATH`, `X="a b"`), to find a command word hidden behind them.
+CP0="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*"
+CP="${CP0}([A-Za-z_][A-Za-z0-9_]*=([^[:space:]\"']|\"[^\"]*\"|'[^']*')*[[:space:]]+)*"
+GMX='(/usr/local/bin/)?gmailctl'
+# A `$` right after the name (`gmailctl${IFS}apply`) ends it too: the expansion is a word separator.
+GMEND="([[:space:];&|)\"'\`\$]|\$)"
+GMR="${CP0}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
+# Each replacement ends with `;`, so whatever followed (`;`, `&&`, `|`…) still starts a new command, and the scan is
+# repeated until nothing changes, so chained literal reads are all recognised. sed failing: every gmailctl confirmed.
+gm_neutralise() { # <regex> <replacement> <text>
+  local t=$3 n i=0
+  while [ "$i" -lt 50 ]; do
+    n=$(sed -E "s#$1#$2#" <<<"$t") || return 1
+    [ "$n" = "$t" ] && break
+    t=$n
+    i=$((i + 1))
+  done
+  printf '%s\n' "$t"
+}
+gmw=$(gm_neutralise "$GMR" '; ro-gm ;' "$cmd") || gmw=$cmd
+# An assignment anywhere before a gmailctl word (`PATH=. gmailctl export`, `X=a\\ b gmailctl apply`, `a[0]+=1 …`,
+# `export PATH=…; gmailctl …`) can change which binary runs: always confirmed, reads included. Only the literal
+# reads above, with nothing assigned on the line, run without confirmation.
+if grep -Eq "(^|[[:space:];&|(\`{])[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=.*(^|[^A-Za-z0-9_./-])gmailctl([^A-Za-z0-9_.-]|\$)" <<<"$cmd"; then
+  ask "gmailctl after a variable assignment (PATH or another one can change which binary runs): check the exact command"
+fi
+if grep -Eq "${CP}${GMX}${GMEND}" <<<"$gmw"; then
+  ask "gmailctl other than a literal diff/test/export/download/debug/version/help (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
+fi
+gmx=$(gm_neutralise "${CP}${GMX}${GMEND}" '; ok-gm ;' "$gmw") || gmx=$cmd
+# What is left in command position must not reach a gmailctl binary another way. Refused command words:
+#   - gmailctl spelled with a path, quotes or backslashes (./gmailctl, /opt/x/gmailctl, "gmailctl", \gmailctl, gm""ailctl);
+#   - a word holding gmail and a glob character;
+#   - a function named gmailctl.
+# A glob that does not spell gmail cannot reach the real binary: its folder is 0711 (unlistable) in the image.
+# Words inside quotes are not command words, but the hook reads text: `"a|gmailctl"` would be refused too.
+GW='[^[:space:];&|()]*'
+Q="[\"'\\\\]*"
+QW="${Q}g${Q}m${Q}a${Q}i${Q}l${Q}c${Q}t${Q}l${Q}"
+WEND='([[:space:];&|)$]|$)'
+if grep -Eq "${CP}${GW}${QW}${WEND}|${CP}${GW}(gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx" \
+  || grep -Eq "${CP}(function[[:space:]]+)?${QW}[[:space:]]*(\(|\{)|(^|[[:space:];&|(])function[[:space:]]+${QW}" <<<"$cmd"; then
+  deny "a command word that reaches a gmailctl binary by another path, a glob, quotes or a function skips the wrapper's mail checks. Run 'gmailctl'"
+fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
   deny "access to the relay's secrets on the host"
