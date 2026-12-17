@@ -98,6 +98,9 @@ check "Bash (not MCP)" allow "$(hook Bash '{"command":"ls"}')"
 # --- 3. gmailctl wrapper -------------------------------------------------------------------
 real=$(sed -n 's/^REAL=//p' "$relay/bin/gmailctl" 2>/dev/null || true)
 check "wrapper names the real binary (REAL=$real)" yes "$([ "$real" = /usr/local/lib/gmailctl/gmailctl ] && echo yes || echo no)"
+# Defence in depth: the real binary's folder can be entered but not listed (no glob reaches the binary inside).
+check "Dockerfile: real binary's folder is 0711" yes \
+  "$(grep -Eq 'install -d -m 0711 /usr/local/lib/gmailctl' "$relay/Dockerfile" && echo yes || echo no)"
 sed "s#^REAL=.*#REAL=$work/real#" "$relay/bin/gmailctl" >"$work/gmailctl" 2>/dev/null || true
 # Stub of the real gmailctl: `export -f F` prints the XML of F (forward: -> forwardTo, delete: true -> shouldTrash,
 # "unparsable" -> fails), unless STUB_RECORD_EXPORT is set; any other call is recorded in $work/ran.

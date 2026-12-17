@@ -222,17 +222,41 @@ CP="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space
 GMX='(/usr/local/bin/)?gmailctl'
 GMEND="([[:space:];&|)\"'\`]|\$)"
 GMR="${CP}${GMX}[[:space:]]+((--config[[:space:]]+[A-Za-z0-9_./~-]+|--config=[A-Za-z0-9_./~-]+|--color(=(always|never|auto))?)[[:space:]]+)*(diff|test|export|download|debug|version|help)${GMEND}"
-# The replacement ends with `;`: whatever followed the read (`;`, `&&`, `|`…) still starts a new command.
-gmw=$(sed -E "s#${GMR}#; ro-gm ;#g" <<<"$cmd") || gmw=$cmd # sed failing: every gmailctl confirmed
+# Each replacement ends with `;`, so whatever followed (`;`, `&&`, `|`…) still starts a new command, and the scan is
+# repeated until nothing changes, so chained literal reads are all recognised. sed failing: every gmailctl confirmed.
+gm_neutralise() { # <regex> <replacement> <text>
+  local t=$3 n i=0
+  while [ "$i" -lt 50 ]; do
+    n=$(sed -E "s#$1#$2#" <<<"$t") || return 1
+    [ "$n" = "$t" ] && break
+    t=$n
+    i=$((i + 1))
+  done
+  printf '%s\n' "$t"
+}
+gmw=$(gm_neutralise "$GMR" '; ro-gm ;' "$cmd") || gmw=$cmd
 if grep -Eq "${CP}${GMX}${GMEND}" <<<"$gmw"; then
   ask "gmailctl other than a literal diff/test/export/download/debug/version/help (apply, edit, init change the Gmail filters, labels or authorisation): check the diff first"
 fi
-gmx=$(sed -E "s#${CP}${GMX}${GMEND}#; ok-gm #g" <<<"$gmw") || gmx=$cmd
-# Only the command word itself: a path ending in /gmail… (./gmailctl, /opt/x/gmailctl, ./gmail*/gmailctl), or a word
-# holding gmail and a glob character.
+gmx=$(gm_neutralise "${CP}${GMX}${GMEND}" '; ok-gm ;' "$gmw") || gmx=$cmd
+# What is left in command position must not reach a gmailctl binary another way. Refused command words:
+#   - gmailctl spelled with a path, quotes or backslashes (./gmailctl, /opt/x/gmailctl, "gmailctl", \gmailctl, gm""ailctl);
+#   - a word holding gmail and a glob character;
+#   - a word with a `/` and a glob character, outside /workspace (/usr/local/lib/g*/g*, gm*/gm*);
+#   - a glob-only word (gm*, g?ailctl);
+#   - a function named gmailctl.
+# Words inside quotes are not command words, but the hook reads text: `"a|gmailctl"` would be refused too.
 GW='[^[:space:];&|()]*'
-if grep -Eq "${CP}${GW}(/gmail[^[:space:];&|()/]*([[:space:];&|)]|\$)|gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx"; then
-  deny "a command reached by a glob or another path to gmailctl skips the wrapper's mail checks. Run 'gmailctl'"
+Q="[\"'\\\\]*"
+QW="${Q}g${Q}m${Q}a${Q}i${Q}l${Q}c${Q}t${Q}l${Q}"
+WEND='([[:space:];&|)]|$)'
+# Command words under /workspace are set aside first: a glob there only reaches the workspace's own scripts.
+gmy=$(gm_neutralise "${CP}/workspace/${GW}" '; ws-word ;' "$gmx") || gmy=$gmx
+if grep -Eq "${CP}${GW}${QW}${WEND}|${CP}${GW}(gmail${GW}[][*?]|[][*?]${GW}gmail)" <<<"$gmx" \
+  || grep -Eq "${CP}${GW}/${GW}[][*?]" <<<"$gmy" \
+  || grep -Eq "${CP}[A-Za-z0-9_-]*[*?][A-Za-z0-9_*?-]*${WEND}" <<<"$gmx" \
+  || grep -Eq "${CP}(function[[:space:]]+)?${QW}[[:space:]]*(\(|\{)|(^|[[:space:];&|(])function[[:space:]]+${QW}" <<<"$cmd"; then
+  deny "a command word that reaches a gmailctl binary by another path, a glob, quotes or a function skips the wrapper's mail checks. Run 'gmailctl'"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then

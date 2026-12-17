@@ -60,11 +60,12 @@ RUN curl -fsSL -o /tmp/acme.tar.gz \
 
 # gmailctl: a static Go binary in /usr/local/lib/gmailctl; `gmailctl` on the PATH is the wrapper bin/gmailctl, which
 # refuses an apply that forwards or deletes mail. Its state (OAuth token, filters config) lives in the persistent
-# home (~/.gmailctl); its OAuth client is linked from /run/relay-secrets by bin/relay-loop.
+# home (~/.gmailctl); its OAuth client is linked from /run/relay-secrets by bin/relay-loop. The folder is 0711: the
+# relay can run the binary by its full name (the wrapper does) but cannot list the folder, so no glob reaches it.
 RUN curl -fsSL -o /tmp/gmailctl.tar.gz \
       "https://github.com/mbrt/gmailctl/releases/download/v${GMAILCTL_VERSION}/gmailctl_${GMAILCTL_VERSION}_linux_amd64.tar.gz" \
  && echo "${GMAILCTL_SHA256}  /tmp/gmailctl.tar.gz" | sha256sum -c - \
- && install -d -m 0755 /usr/local/lib/gmailctl \
+ && install -d -m 0711 /usr/local/lib/gmailctl \
  && tar -xzf /tmp/gmailctl.tar.gz -C /usr/local/lib/gmailctl gmailctl \
  && chown root:root /usr/local/lib/gmailctl/gmailctl \
  && chmod 0755 /usr/local/lib/gmailctl/gmailctl \

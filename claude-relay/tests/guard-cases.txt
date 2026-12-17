@@ -327,3 +327,31 @@ ask	gmailctl diff; gmailctl 'apply' -y
 ask	gmailctl diff && gmailctl apply -y
 ask	gmailctl diff | gmailctl apply -y
 ask	gmailctl diff<NL>gmailctl apply -y
+# Command words that reach a gmailctl binary by a glob, quotes or escapes, or a function named gmailctl: refused.
+deny	/usr/local/lib/g*/g* export -f x
+deny	/usr/local/lib/g*/g* apply -y
+deny	cd /usr/local/lib; gm*/gm* export -f x
+deny	cd /usr/local/lib && g?*/g* apply -y
+deny	"gmailctl" apply -y
+deny	'gmailctl' apply -y
+deny	\gmailctl apply -y
+deny	gm""ailctl apply -y
+deny	"/usr/local/bin/gmailctl" diff
+deny	gmailctl() { echo; }; gmailctl diff
+deny	function gmailctl { echo; }; gmailctl diff
+deny	gm*
+deny	/usr/l*/bin/x
+allow	/workspace/scripts/*.sh
+allow	ls /usr/local/lib/*
+# Chained literal reads stay free; a write after reads is still confirmed.
+allow	gmailctl diff; gmailctl export -f /workspace/gmail/config.jsonnet
+allow	gmailctl test -f /workspace/gmail/config.jsonnet && gmailctl diff -f /workspace/gmail/config.jsonnet | grep -c label
+ask	gmailctl diff; gmailctl test; gmailctl apply -y
+deny	"/usr/local/lib/g*"/g* export -f x
+deny	/workspace/a.sh; /usr/local/lib/g*/g* apply -y
+allow	cd /workspace && ls
+allow	/workspace/scripts/run.sh x
+deny	./gmailctl apply -y
+deny	g?ailctl apply -y
+ask	gmailctl diff && gmailctl diff && gmailctl diff && gmailctl apply -y
+allow	echo "gmailctl"
