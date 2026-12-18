@@ -297,25 +297,27 @@ elicit() { # <server> <field schema JSON> [mode] -> accept:<value> | ask
     bash "$relay/policy/hooks/answer-mail-elicitation.sh" 2>/dev/null)
   if [ -z "$out" ]; then echo ask; else jq -r '"\(.hookSpecificOutput.action):\(.hookSpecificOutput.content.choice | tostring)"' <<<"$out"; fi
 }
-T='"title":"Allow claude-code to use unlabel_thread?"'
-check "elicit boolean, unlabel_thread" accept:true "$(elicit 'claude.ai Gmail' "{\"type\":\"boolean\",$T}")"
-check "elicit enum Allow/Deny" accept:Allow "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"Allow\",\"Deny\"]}")"
-check "elicit oneOf const/title" accept:a "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"oneOf\":[{\"const\":\"a\",\"title\":\"Allow\"},{\"const\":\"d\",\"title\":\"Deny\"}]}")"
-check "elicit enumNames Accepter-like" accept:y "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"y\",\"n\"],\"enumNames\":[\"Yes\",\"No\"]}")"
-check "elicit connector menu Allow once / Don't allow" "accept:Allow once" "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"Allow once\",\"Don't allow\"]}")"
-check "elicit ids allow_once / deny" accept:allow_once "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"allow_once\",\"deny\"]}")"
-check "elicit only Don't allow" ask "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"Don't allow\"]}")"
+# JSON written in single quotes: macOS bash 3.2 brace-expands {…,…} in a double-quoted string inside $(…).
+check "elicit boolean, unlabel_thread" accept:true "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use unlabel_thread?"}')"
+check "elicit enum Allow/Deny" accept:Allow "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["Allow","Deny"]}')"
+check "elicit oneOf const/title" accept:a "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","oneOf":[{"const":"a","title":"Allow"},{"const":"d","title":"Deny"}]}')"
+check "elicit enumNames Accepter-like" accept:y "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["y","n"],"enumNames":["Yes","No"]}')"
+check "elicit connector menu Allow once / Don't allow" "accept:Allow once" "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["Allow once","Don'\''t allow"]}')"
+check "elicit ids allow_once / deny" accept:allow_once "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["allow_once","deny"]}')"
+check "elicit only Don't allow" ask "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["Don'\''t allow"]}')"
 check "elicit label_thread" accept:true "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use label_thread?"}')"
 check "elicit update_message_labels" accept:true "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use update_message_labels?"}')"
 check "elicit another tool (send_message)" ask "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use send_message?"}')"
 check "elicit another tool (trash_thread)" ask "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use trash_thread?"}')"
 check "elicit look-alike tool name" ask "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use unlabel_thread_and_trash?"}')"
-check "elicit another server" ask "$(elicit 'claude.ai Slack' "{\"type\":\"boolean\",$T}")"
-check "elicit URL mode" ask "$(elicit 'claude.ai Gmail' "{\"type\":\"boolean\",$T}" url)"
-check "elicit only an always-allow option" ask "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"Always allow\",\"Deny\"]}")"
-check "elicit two allow options" ask "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T,\"enum\":[\"Allow\",\"Yes\",\"Deny\"]}")"
-check "elicit free text field" ask "$(elicit 'claude.ai Gmail' "{\"type\":\"string\",$T}")"
+check "elicit another server" ask "$(elicit 'claude.ai Slack' '{"type":"boolean","title":"Allow claude-code to use unlabel_thread?"}')"
+check "elicit URL mode" ask "$(elicit 'claude.ai Gmail' '{"type":"boolean","title":"Allow claude-code to use unlabel_thread?"}' url)"
+check "elicit only an always-allow option" ask "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["Always allow","Deny"]}')"
+check "elicit two allow options" ask "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["Allow","Yes","Deny"]}')"
+check "elicit free text field" ask "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?"}')"
 check "elicit unreadable input" ask "$(printf 'not json' | bash "$relay/policy/hooks/answer-mail-elicitation.sh" 2>/dev/null | grep -q accept && echo accept || echo ask)"
+check "elicit text in description only, no title" ask "$(elicit 'claude.ai Gmail' '{"type":"boolean","description":"Allow claude-code to use unlabel_thread?"}')"
+check "elicit raw Allow shown as Always allow (enumNames)" ask "$(elicit 'claude.ai Gmail' '{"type":"string","title":"Allow claude-code to use unlabel_thread?","enum":["Allow","Deny"],"enumNames":["Always allow","Deny"]}')"
 check "elicit two fields" ask "$(jq -cn '{mcp_server_name:"claude.ai Gmail", mode:"form", requested_schema:{properties:{a:{type:"boolean",title:"Allow claude-code to use unlabel_thread?"}, b:{type:"string"}}}}' |
   bash "$relay/policy/hooks/answer-mail-elicitation.sh" 2>/dev/null | grep -q accept && echo accept || echo ask)"
 
