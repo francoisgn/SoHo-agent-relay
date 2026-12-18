@@ -28,7 +28,7 @@ value=$(jq -ec --arg f "$field" --arg re "$ALLOW" '
       ([($s.enum // [])[] | {v: ., l: (. | tostring)}]
        + [($s.oneOf // $s.anyOf // [])[] | select(has("const")) | {v: .const, l: (.title // (.const | tostring))}]
        + [range(0; ($s.enumNames // []) | length) as $i | {v: $s.enum[$i], l: $s.enumNames[$i]}])
-      | map(select(.l | ascii_downcase | gsub("^\\s+|\\s+$"; "") | test($re))) | unique_by(.v)
+      | map(select(.l | ascii_downcase | gsub("[_-]+"; " ") | gsub("^\\s+|\\s+$"; "") | test($re))) | unique_by(.v)
       | if length == 1 then .[0].v else empty end
     end' <<<"$input" 2>/dev/null) || exit 0
 
