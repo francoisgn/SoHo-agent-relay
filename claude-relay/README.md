@@ -264,7 +264,7 @@ en jetons) :
 |---|---|
 | Texte d'un PDF (mise en page gardée) | `pdftotext -layout f.pdf -` |
 | Nombre de pages, métadonnées | `pdfinfo f.pdf` |
-| Page scannée → image → texte (français) | `pdftoppm -r 200 -png -f N -l N f.pdf page` puis `tesseract page-N.png - -l fra` |
+| Page scannée → image → texte (français) | `pdftoppm -r 200 -png -f N -l N -singlefile f.pdf page` puis `tesseract page.png - -l fra` (`-singlefile` : nom fixe `page.png`, sans numéro complété de zéros) |
 | Images contenues dans un PDF | `pdfimages -list f.pdf` |
 | Date de prise de vue d'une photo | `exiftool -DateTimeOriginal photo.jpg` |
 
