@@ -255,6 +255,24 @@ Jeton expiré ou révoqué : même étape 3 avec `gmailctl init --refresh-expire
 versionne dans `/workspace` (repo de vie) et passe par `gmailctl diff|apply -f <fichier>` ; le `config.jsonnet`
 par défaut créé par `init` dans `~/.gmailctl` n'est qu'un modèle.
 
+### Documents : PDF, OCR, EXIF (#35)
+
+Outils dans l'image, pour lire les pièces jointes et les scans sans lecture visuelle par le modèle (lente, coûteuse
+en jetons) :
+
+| Besoin | Commande |
+|---|---|
+| Texte d'un PDF (mise en page gardée) | `pdftotext -layout f.pdf -` |
+| Nombre de pages, métadonnées | `pdfinfo f.pdf` |
+| Page scannée → image → texte (français) | `pdftoppm -r 200 -png -f N -l N f.pdf page` puis `tesseract page-N.png - -l fra` |
+| Images contenues dans un PDF | `pdfimages -list f.pdf` |
+| Date de prise de vue d'une photo | `exiftool -DateTimeOriginal photo.jpg` |
+
+- **Une page à la fois, `-r 200` au plus** : l'OCR occupe le CPU du NAS (Celeron N3060, ~1 Go pour le relais).
+  Mesuré à la construction : 4 s pour une page A4 de texte à 200 dpi.
+- Langues : `fra`, `eng` (`tesseract --list-langs`). Le build échoue si le pack `fra` manque.
+- Taille : +70 Mo sur l'image (864 → 934 Mo). Pas d'`ocrmypdf` (ghostscript et Python en plus).
+
 ## Garde-fous
 
 - Conteneur = vraie frontière : non-root, rootfs en lecture seule, `no-new-privileges`,

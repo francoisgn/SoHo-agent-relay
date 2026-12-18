@@ -14,6 +14,9 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Documents in the image (#35): `poppler-utils` (`pdftotext -layout`, `pdfinfo`, `pdftoppm`, `pdfimages`),
+  `tesseract-ocr` + `tesseract-ocr-fra`, `libimage-exiftool-perl`; the build fails if the `fra` pack is missing.
+  +70 MB (864 → 934 MB); OCR one page at a time, `-r 200` max.
 - claude.ai login expiry of the relay (#23): `relay-login-status` reads the refresh-token expiry (dates only), the
   healthcheck goes `unhealthy` once the login has ended, and `relay-login-watch` alerts 3 days and 1 day before and
   at the end (`docker logs`; Slack `#alerts` as `syno-butler` when `slack_agents_bot_token` is set). README: the

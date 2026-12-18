@@ -29,6 +29,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # dont le disque est chargé) ; sans risque pour un build d'image, retiré ensuite.
 # python3 : hook guard-git et scripts d'analyse ; gh : GitHub par PR (dépôt apt officiel, clé
 # vérifiée par signed-by) ; openssl : clés et CSR d'acme.sh ; sqlite3, dig, nc, file, less, tree, archives : diagnostic et inspection.
+# Documents (#35) : poppler-utils (pdftotext -layout, pdfinfo, pdftoppm, pdfimages), tesseract-ocr + tesseract-ocr-fra
+# (OCR des scans et photos, français), libimage-exiftool-perl (dates EXIF des photos). Pas d'ocrmypdf (ghostscript et
+# Python en plus) : `pdftoppm -r 200 | tesseract -l fra` suffit. Le pack fra est vérifié au build (échec bruyant).
 # Ni pip, ni compilateurs, ni ping (CAP_NET_RAW) : image légère pour un petit NAS.
 # hadolint ignore=DL3008
 RUN echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io \
@@ -36,6 +39,8 @@ RUN echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git jq openssh-client procps tmux tini util-linux \
       python3-minimal python3 openssl sqlite3 dnsutils netcat-openbsd file less tree unzip xz-utils zstd \
+      poppler-utils tesseract-ocr tesseract-ocr-fra libimage-exiftool-perl \
+ && tesseract --list-langs 2>&1 | grep -x fra >/dev/null \
  && install -d -m 0755 /etc/apt/keyrings \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
