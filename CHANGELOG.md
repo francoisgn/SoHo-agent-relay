@@ -14,6 +14,11 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- jsonnet in the image (#41): go-jsonnet 0.22.0 (release archive, SHA-256 checked) behind a wrapper that accepts only
+  `jsonnet <file.jsonnet>` and `--version`, so the gmailctl config can be evaluated for gcp-inbox-butler
+  (`jsonnet ~/.gmailctl/config.jsonnet > /tmp/gmailctl.json`). The import check of the gmailctl wrapper moves to
+  `bin/relay-jsonnet-check`, shared by both wrappers (no `importstr`/`importbin`, nothing outside the config's
+  folder); `guard-bash` refuses the real binary. About +6 MB.
 - Documents in the image (#35): `poppler-utils` (`pdftotext -layout`, `pdfinfo`, `pdftoppm`, `pdfimages`),
   `tesseract-ocr` + `tesseract-ocr-fra`, `libimage-exiftool-perl`; the build fails if the `fra` pack is missing.
   +70 MB (864 → 934 MB); OCR one page at a time, `-r 200` max.

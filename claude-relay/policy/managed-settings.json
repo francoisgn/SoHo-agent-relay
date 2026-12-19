@@ -97,6 +97,7 @@
       "Bash(gmailctl download*)",
       "Bash(gmailctl debug*)",
       "Bash(gmailctl version*)",
+      "Bash(jsonnet *)",
       "mcp__claude_ai_Gmail__label_thread",
       "mcp__claude_ai_Gmail__unlabel_thread",
       "mcp__claude_ai_Gmail__label_message",

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# relay-jsonnet-check <file.jsonnet>: checks a jsonnet config before gmailctl or jsonnet evaluates it, and prints its
+# absolute path as written (the path to pass on). Used by the gmailctl and jsonnet wrappers (bin/gmailctl, bin/jsonnet).
+# The file and everything it imports: real files, .jsonnet / .libsonnet, inside the config's folder, no importstr or
+# importbin, every `import` a plain quoted path, no `..`, no link, no space or control character. Fails closed.
+# Limit: the files are checked, then read again by the evaluator (time of check, time of use). Not a security
+# boundary on its own: guard-bash refuses commands that name the real binaries.
+set -euo pipefail
+
+ko() {
+  printf 'jsonnet check (relay): %s\n' "$*" >&2
+  exit 1
+}
+[ "$#" -eq 1 ] && [ -n "$1" ] || ko "usage: relay-jsonnet-check <file.jsonnet>"
+file=$1
+
+resolve() { # <path> -> absolute path with links resolved, or nothing
+  realpath "$1" 2>/dev/null || true
+}
+# Every file is checked at the path gmailctl (jsonnet) will read, as written: no `..` component, no link anywhere on
+# the path (the written path must be its own resolved path), so the next imports resolve from the same folder here
+# and in gmailctl. Relative paths start from the physical working directory.
+as_written() { # <path> -> the absolute path as written, `.` components and repeated slashes removed
+  local p=$1
+  case "$p" in /*) ;; *) p="$(pwd -P)/$p" ;; esac
+  printf '%s\n' "$p" | sed -E 's#/+#/#g; :a
+s#/\./#/#g; ta
+s#/\.$##'
+}
+plain_path() { # <path as written> <what>: refuses whitespace or control characters, `..` and links
+  case "$1" in *[[:space:][:cntrl:]]*) ko "$2 has a space or a control character in its path" ;; esac
+  case "/$1/" in */../*) ko "$2 has a '..' in its path: $1" ;; esac
+  local w r
+  w=$(as_written "$1")
+  r=$(resolve "$w")
+  [ -n "$r" ] && [ -f "$r" ] || ko "$2 not found: $1"
+  [ "$r" = "$w" ] || ko "$2 is a link or goes through one (written $w, real $r): use the real path"
+  printf '%s\n' "$w"
+}
+top=$(plain_path "$file" "the config file") || exit 1
+case "$top" in *.jsonnet) ;; *) ko "the config must be a .jsonnet file: $file" ;; esac
+root=$(dirname "$top")
+seen="" # one checked path per line, matched as a whole line
+check_file() { # <absolute path, as written and real>
+  local f=$1 dir all plain p target
+  if [ -n "$seen" ] && grep -Fxq -- "$f" <<<"$seen"; then return 0; fi
+  seen="$seen$f"$'\n'
+  case "$f" in "$root"/*) ;; *) ko "the config reads a file outside its folder: $f" ;; esac
+  case "$f" in *.jsonnet | *.libsonnet) ;; *) ko "the config reads a file that is not .jsonnet or .libsonnet: $f" ;; esac
+  if grep -Eq 'import(str|bin)' "$f"; then ko "the config uses importstr or importbin: $f"; fi
+  all=$({ grep -Eo '(^|[^A-Za-z0-9_])import([^A-Za-z0-9_]|$)' "$f" || true; } | wc -l | tr -d ' ')
+  plain=$({ grep -Eo "(^|[^A-Za-z0-9_])import[[:space:]]*(\"[^\"\\\\]*\"|'[^'\\\\]*')" "$f" || true; } | wc -l | tr -d ' ')
+  [ "$all" = "$plain" ] || ko "unusual import syntax in $f: write import 'file.libsonnet'"
+  dir=$(dirname "$f")
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in /*) target=$p ;; *) target=$dir/$p ;; esac
+    target=$(plain_path "$target" "the import '$p' (in $f)") || exit 1
+    check_file "$target"
+  done < <({ grep -Eo "(^|[^A-Za-z0-9_])import[[:space:]]*(\"[^\"\\\\]*\"|'[^'\\\\]*')" "$f" || true; } |
+    sed -E "s/^.*import[[:space:]]*[\"']//; s/[\"']\$//")
+}
+check_file "$top"
+printf '%s\n' "$top"

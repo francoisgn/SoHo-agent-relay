@@ -211,6 +211,10 @@ fi
 if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
   deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
 fi
+# Same for jsonnet (#41): the real binary would evaluate importstr of any file; only the wrapper runs it.
+if grep -Eq '/usr/local/lib/jsonnet' <<<"$cmd"; then
+  deny "the real jsonnet binary skips the relay's import check. Run 'jsonnet <file.jsonnet>'"
+fi
 # gmailctl (operator's decision B, 2026-12-17): only its writes are confirmed, when written plainly in command position
 # (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper such as sudo/env/xargs/command,
 # or inside `sh -c '…'`): `gmailctl [--config …|--color …] apply|edit|init`, also /usr/local/bin/gmailctl. Reads

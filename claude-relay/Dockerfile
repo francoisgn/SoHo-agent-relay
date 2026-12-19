@@ -20,6 +20,10 @@ ARG ACME_SH_SHA256=1b674f31aab8844e0ed770d4a5907a777d259f58b476c5f9334cc84683208
 # SHA-256 from the release's checksums.txt. Bump both together.
 ARG GMAILCTL_VERSION=0.13.0
 ARG GMAILCTL_SHA256=a1d483cf4276f00eb9e4923a1db69ed8fe4b5880448e1021437bf74fa7b100b7
+# go-jsonnet (evaluates the gmailctl config for gcp-inbox-butler, #41): official release archive, linux_amd64,
+# SHA-256 from the release's checksums.txt. Bump both together.
+ARG JSONNET_VERSION=0.22.0
+ARG JSONNET_SHA256=e87a93ea44e34da92c15636205c7f2240bf3ac92d00ccb855dbb4e7e03ea6941
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -75,6 +79,18 @@ RUN curl -fsSL -o /tmp/gmailctl.tar.gz \
  && chown root:root /usr/local/lib/gmailctl/gmailctl \
  && chmod 0755 /usr/local/lib/gmailctl/gmailctl \
  && rm -f /tmp/gmailctl.tar.gz
+
+# jsonnet: the go-jsonnet binary in /usr/local/lib/jsonnet (0711, as gmailctl); `jsonnet` on the PATH is the wrapper
+# bin/jsonnet, which evaluates one config whose imports pass relay-jsonnet-check (no importstr, nothing outside the
+# config's folder), so the relay cannot read the OAuth files through it.
+RUN curl -fsSL -o /tmp/jsonnet.tar.gz \
+      "https://github.com/google/go-jsonnet/releases/download/v${JSONNET_VERSION}/go-jsonnet_${JSONNET_VERSION}_linux_amd64.tar.gz" \
+ && echo "${JSONNET_SHA256}  /tmp/jsonnet.tar.gz" | sha256sum -c - \
+ && install -d -m 0711 /usr/local/lib/jsonnet \
+ && tar -xzf /tmp/jsonnet.tar.gz -C /usr/local/lib/jsonnet jsonnet \
+ && chown root:root /usr/local/lib/jsonnet/jsonnet \
+ && chmod 0755 /usr/local/lib/jsonnet/jsonnet \
+ && rm -f /tmp/jsonnet.tar.gz
 
 # Claude Code (npm, version épinglée) ; Bun optionnel (le paquet npm choisit le binaire
 # « baseline » sans AVX2, nécessaire sur les vieux Celeron/Atom).
