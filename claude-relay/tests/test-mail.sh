@@ -5,7 +5,8 @@
 #   2. policy/hooks/guard-mail.sh lets through only the known read, draft and label tools of a Gmail server, and no
 #      TRASH or SPAM label.
 #   3. bin/gmailctl (wrapper) accepts only known subcommands and flags, refuses a config that reads files
-#      (importstr, importbin, imports outside its folder), and an apply that forwards or deletes.
+#      (importstr, importbin, imports outside its folder), and an apply that forwards or deletes. The config check
+#      is bin/relay-jsonnet-check, shared with bin/jsonnet (3b: only `jsonnet <file.jsonnet>`, same check).
 #   4. bin/relay-gmailctl-link links the OAuth client into ~/.gmailctl (idempotent, never over a real file).
 #   5. policy/hooks/log-action.sh masks gmailctl's secrets, also XML-escaped.
 # The wrapper runs against a stub of the real binary (path rewritten in a copy). jq and realpath required.
@@ -101,7 +102,11 @@ check "wrapper names the real binary (REAL=$real)" yes "$([ "$real" = /usr/local
 # Defence in depth: the real binary's folder can be entered but not listed (no glob reaches the binary inside).
 check "Dockerfile: real binary's folder is 0711" yes \
   "$(grep -Eq 'install -d -m 0711 /usr/local/lib/gmailctl' "$relay/Dockerfile" && echo yes || echo no)"
-sed "s#^REAL=.*#REAL=$work/real#" "$relay/bin/gmailctl" >"$work/gmailctl" 2>/dev/null || true
+check "wrapper names the shared check (CHECK=)" yes \
+  "$(grep -qx 'CHECK=/usr/local/bin/relay-jsonnet-check' "$relay/bin/gmailctl" && echo yes || echo no)"
+sed -e "s#^REAL=.*#REAL=$work/real#" -e "s#^CHECK=.*#CHECK=$work/relay-jsonnet-check#" "$relay/bin/gmailctl" \
+  >"$work/gmailctl" 2>/dev/null || true
+cp "$relay/bin/relay-jsonnet-check" "$work/relay-jsonnet-check" 2>/dev/null || true
 # Stub of the real gmailctl: `export -f F` prints the XML of F (forward: -> forwardTo, delete: true -> shouldTrash,
 # "unparsable" -> fails), unless STUB_RECORD_EXPORT is set; any other call is recorded in $work/ran.
 cat >"$work/real" <<EOF
@@ -227,6 +232,52 @@ check "download -o current.jsonnet" ran "$(wrap download -o current.jsonnet)"
 check "download --unknown" refused "$(wrap download --unknown)"
 check "version" ran "$(wrap version)"
 check "--color=never version" ran "$(wrap --color=never version)"
+
+# --- 3b. jsonnet wrapper (evaluates a gmailctl config to JSON, for gcp-inbox-butler) ---------
+check "jsonnet wrapper names the real binary" yes \
+  "$(grep -qx 'REAL=/usr/local/lib/jsonnet/jsonnet' "$relay/bin/jsonnet" 2>/dev/null && echo yes || echo no)"
+check "jsonnet wrapper names the shared check" yes \
+  "$(grep -qx 'CHECK=/usr/local/bin/relay-jsonnet-check' "$relay/bin/jsonnet" 2>/dev/null && echo yes || echo no)"
+check "Dockerfile: jsonnet's folder is 0711" yes \
+  "$(grep -Eq 'install -d -m 0711 /usr/local/lib/jsonnet' "$relay/Dockerfile" && echo yes || echo no)"
+check "managed allow Bash(jsonnet *)" yes "$(has allow "Bash(jsonnet *)")"
+sed -e "s#^REAL=.*#REAL=$work/realjn#" -e "s#^CHECK=.*#CHECK=$work/relay-jsonnet-check#" "$relay/bin/jsonnet" \
+  >"$work/jsonnet" 2>/dev/null || true
+# Stub of the real jsonnet: records its arguments and the names of the variables it received (env -i: none but the
+# ones bash sets itself).
+# shellcheck disable=SC2016 # the stub expands $* and its environment when it runs, not here
+printf '#!/bin/bash\necho "$* env=$(env | cut -d= -f1 | grep -Ev "^(PWD|SHLVL|_|OLDPWD)$" | sort | tr "\\n" ,)" >>"%s/ran"\n' \
+  "$work" >"$work/realjn"
+chmod +x "$work/realjn"
+jn() { # <args…> -> ran | refused
+  rm -f "$work/ran"
+  if (cd "$cfg" && JSONNET_PATH="$work/outside" JSONNET_MEM_PROFILE="$work/outside/token.json" \
+    JSONNET_CPU_PROFILE="$work/outside/token.json" bash "$work/jsonnet" "$@") >/dev/null 2>&1 && [ -s "$work/ran" ]; then
+    echo ran
+  else
+    echo refused
+  fi
+}
+check "jsonnet ok.jsonnet" ran "$(jn ok.jsonnet)"
+check "  ...evaluates exactly the checked file, empty environment (no JSONNET_*)" "$cfg/ok.jsonnet env=" "$(ranfile)"
+check "jsonnet nested.jsonnet (imports inside the folder)" ran "$(jn nested.jsonnet)"
+check "jsonnet --version" ran "$(jn --version)"
+check "jsonnet str.jsonnet (importstr)" refused "$(jn str.jsonnet)"
+check "jsonnet bin.jsonnet (importbin)" refused "$(jn bin.jsonnet)"
+check "jsonnet deep.jsonnet (importstr one import down)" refused "$(jn deep.jsonnet)"
+check "jsonnet up.jsonnet (import ../)" refused "$(jn up.jsonnet)"
+check "jsonnet viaLink.jsonnet (import of a link)" refused "$(jn viaLink.jsonnet)"
+check "jsonnet tok.jsonnet (file is a link to a token)" refused "$(jn tok.jsonnet)"
+check "jsonnet sp/seen.jsonnet (spaces hiding an import)" refused "$(jn sp/seen.jsonnet)"
+check "jsonnet gmailctl.libsonnet (not a .jsonnet)" refused "$(jn gmailctl.libsonnet)"
+check "jsonnet -e '{}'" refused "$(jn -e '{}')"
+check "jsonnet -J sub ok.jsonnet" refused "$(jn -J sub ok.jsonnet)"
+check "jsonnet ok.jsonnet -o out.json" refused "$(jn ok.jsonnet -o out.json)"
+check "jsonnet --ext-str-file x=/run/relay-secrets/gh_token ok.jsonnet" refused \
+  "$(jn --ext-str-file x=/run/relay-secrets/gh_token ok.jsonnet)"
+check "jsonnet ok.jsonnet nested.jsonnet (two files)" refused "$(jn ok.jsonnet nested.jsonnet)"
+check "jsonnet (no file)" refused "$(jn)"
+check "jsonnet -- ok.jsonnet" refused "$(jn -- ok.jsonnet)"
 
 # --- 4. relay-gmailctl-link ------------------------------------------------------------------
 link="$relay/bin/relay-gmailctl-link"

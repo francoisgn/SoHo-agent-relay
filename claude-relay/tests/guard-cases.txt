@@ -436,3 +436,15 @@ allow	case "$x" in a*) echo a ;; b?) echo b ;; esac
 allow	cd /workspace && scripts/*.sh
 allow	echo "(a|b?)"
 allow	curl -s "https://example.com/a?next=1&url=/items?page=2"
+# jsonnet (#41): the wrapper evaluates a gmailctl config (import check shared with gmailctl); the real binary is denied.
+allow	jsonnet ~/.gmailctl/config.jsonnet > /tmp/gmailctl.json
+allow	jsonnet /workspace/gmail/config.jsonnet
+deny	/usr/local/lib/jsonnet/jsonnet /workspace/gmail/config.jsonnet
+deny	cd /usr/local/lib/jsonnet && ./jsonnet -e '{}'
+# Review of #42: the real binaries by a relative path (the folders are 0711, so they can be entered).
+deny	cd /usr/local/lib && ./jsonnet/jsonnet -e 'importstr "/etc/passwd"'
+deny	cd /usr/local && lib/jsonnet/jsonnet x.jsonnet
+deny	cd /usr/local/lib/jsonnet; ./jsonnet -e '{}'
+deny	cd /usr/local/lib; jsonnet/jsonnet x.jsonnet
+allow	jsonnet ~/.gmailctl/gmailctl.libsonnet
+allow	ls ~/.gmailctl/config.jsonnet
