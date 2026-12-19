@@ -14,13 +14,11 @@
     "synology",
     "guardrails",
     "self-hosted",
-    "claude",
     "anthropic",
     "nas",
     "docker-compose",
     "unifi",
     "letsencrypt",
-    "acme-sh",
     "telegram",
     "agent-security",
     "bash"

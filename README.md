@@ -4,11 +4,20 @@
 
 <h1 align="center">SoHo-agent-relay</h1>
 
-<p align="center"><b>Always-on Claude Code relay</b> on a home NAS, driven from your phone, with guardrails outside the model</p>
+<p align="center">
+  <strong>Always-on Claude Code relay on a home NAS, driven from your phone, with guardrails outside the model.</strong><br>
+  <sub>hardened container · Remote Control from the phone · managed policy and guard hooks · audit log · PR-only GitHub</sub>
+</p>
 
 <p align="center">
-  <a href="https://github.com/francoisgn/SoHo-agent-relay/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/francoisgn/SoHo-agent-relay/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
+</p>
+
+<p align="center"><sub>English &nbsp;|&nbsp; license <a href="LICENSE">MIT</a></sub></p>
+
+<p align="center">
+  <a href="https://github.com/francoisgn/SoHo-agent-relay/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/francoisgn/SoHo-agent-relay/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://pre-commit.com"><img alt="pre-commit" src="https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit"></a>
   <a href="https://code.claude.com/docs/en/overview"><img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-relay-D97757?logo=claude&amp;logoColor=white"></a>
   <a href="claude-relay/docker-compose.yml"><img alt="Docker 20.10, compose v1" src="https://img.shields.io/badge/Docker-20.10%20%C2%B7%20compose%20v1-2496ED?logo=docker&amp;logoColor=white"></a>
@@ -16,6 +25,7 @@
   <a href="https://github.com/francoisgn/belayline-agentic-harness"><img alt="Harness: Belayline" src="https://img.shields.io/badge/harness-Belayline-111111"></a>
 </p>
 
+> [!IMPORTANT]
 > **Intended use.** A personal homelab experiment, shared as is. It runs Claude Code with the operator's own
 > account, for the operator's own machines. Read and respect
 > [Anthropic's terms](https://www.anthropic.com/legal/consumer-terms) and
@@ -24,12 +34,19 @@
 > is affiliated with or endorsed by Anthropic, Synology or Ubiquiti. You are responsible for what the agent does on
 > your network.
 
+## TL;DR
+
+- 🟢 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS), driven from the Claude mobile app through Remote Control, or from Telegram through Channels.
+- 🟢 Limits sit outside the model: a managed policy the agent cannot edit, guard hooks, and every tool call logged on the host with secrets masked.
+- 🟠 Host SSH and host root are opt-in and widen the perimeter; hooks are guardrails, the container is the real boundary.
+- 🔴 Never opens a port, mounts the Docker socket, merges a pull request or changes repository settings.
+
 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS). The
 session stays up 24/7 and is driven from the Claude mobile app through Remote Control, or from Telegram through
 Channels. Routine work runs in auto mode; a managed policy the agent cannot edit denies or asks for the rest, and
 every tool call it runs is logged on the host.
 
-## How it fits together
+## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
@@ -108,7 +125,7 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 - Remote Control goes through Anthropic's service, which stores the conversation; if it is down, the relay keeps
   running but is unreachable.
 
-## What it is made of
+## Components
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/composition-dark.svg">
@@ -152,7 +169,7 @@ Rules that hold the split:
 - Nothing from the companion is copied back here. A fix that is generic is rewritten without the personal values,
   then proposed here.
 
-## Quickstart
+## Quick start
 
 From a machine with an SSH alias for the host and `bash`, `ssh`, `tar`, `jq` (the secret scripts need macOS):
 
@@ -243,6 +260,27 @@ repository (Belayline harness, pre-commit, CI, GitHub security features); host S
 | [SECURITY.md](SECURITY.md) | Private vulnerability reporting, scope |
 | [CHANGELOG.md](CHANGELOG.md) | Notable changes (no release yet) |
 
+## Source map
+
+<!-- readme:begin sitemap -->
+```text
+claude-relay/       — the relay: Dockerfile, compose file, bin/ (runtime), policy/ (managed settings, hooks), scripts/ (deploy, secrets), tests/ (guard cases)
+homeassistant/      — Home Assistant container, paused and optional
+docs/               — diagrams with their sources, banner and social preview, notes on the Belayline adoption
+scripts/            — local-check.sh, the same checks as CI
+.github/            — CI, CodeRabbit trigger, pre-commit autoupdate, issue forms, labels and repository settings as code
+.harness/           — vendored Belayline harness for the coding agents
+.claude/            — Claude Code settings, skills and agents of the harness
+CLAUDE.md           — rules for Claude Code
+AGENTS.md           — rules for every coding agent
+CONTRIBUTING.md     — branches, commit format, checks, what a pull request must keep true
+SECURITY.md         — private vulnerability reporting
+CHANGELOG.md        — notable changes
+LICENSE             — MIT
+README.md           — this page
+```
+<!-- readme:end sitemap -->
+
 ## Development
 
 ```sh
@@ -254,6 +292,12 @@ scripts/local-check.sh        # the same as CI, with a summary
 Coding agents working on this repository follow [`CLAUDE.md`](CLAUDE.md) / [`AGENTS.md`](AGENTS.md) and the
 [Belayline](https://github.com/francoisgn/belayline-agentic-harness) harness.
 
+## Contributing
+
+Humans and coding agents follow the same path: an issue first, a branch from `main`, `scripts/local-check.sh`, a draft
+pull request. Details in [CONTRIBUTING.md](CONTRIBUTING.md); agent rules in [`CLAUDE.md`](CLAUDE.md) and
+[`AGENTS.md`](AGENTS.md); report a flaw privately: [SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE). The vendored harness files in `.harness/` carry Belayline's own MIT licence
@@ -264,5 +308,5 @@ Coding agents working on this repository follow [`CLAUDE.md`](CLAUDE.md) / [`AGE
 If the relay saves you a trip to the NAS, you can buy me a coffee:
 
 <p align="center">
-  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-francoisgn-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
+  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
 </p>
