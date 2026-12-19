@@ -243,20 +243,23 @@ check "Dockerfile: jsonnet's folder is 0711" yes \
 check "managed allow Bash(jsonnet *)" yes "$(has allow "Bash(jsonnet *)")"
 sed -e "s#^REAL=.*#REAL=$work/realjn#" -e "s#^CHECK=.*#CHECK=$work/relay-jsonnet-check#" "$relay/bin/jsonnet" \
   >"$work/jsonnet" 2>/dev/null || true
-# Stub of the real jsonnet: records its arguments and whether JSONNET_PATH reached it.
-# shellcheck disable=SC2016 # the stub expands $* and JSONNET_PATH when it runs, not here
-printf '#!/usr/bin/env bash\necho "$* jpath=${JSONNET_PATH:-}" >>"%s/ran"\n' "$work" >"$work/realjn"
+# Stub of the real jsonnet: records its arguments and the names of the variables it received (env -i: none but the
+# ones bash sets itself).
+# shellcheck disable=SC2016 # the stub expands $* and its environment when it runs, not here
+printf '#!/bin/bash\necho "$* env=$(env | cut -d= -f1 | grep -Ev "^(PWD|SHLVL|_|OLDPWD)$" | sort | tr "\\n" ,)" >>"%s/ran"\n' \
+  "$work" >"$work/realjn"
 chmod +x "$work/realjn"
 jn() { # <args…> -> ran | refused
   rm -f "$work/ran"
-  if (cd "$cfg" && JSONNET_PATH="$work/outside" bash "$work/jsonnet" "$@") >/dev/null 2>&1 && [ -s "$work/ran" ]; then
+  if (cd "$cfg" && JSONNET_PATH="$work/outside" JSONNET_MEM_PROFILE="$work/outside/token.json" \
+    JSONNET_CPU_PROFILE="$work/outside/token.json" bash "$work/jsonnet" "$@") >/dev/null 2>&1 && [ -s "$work/ran" ]; then
     echo ran
   else
     echo refused
   fi
 }
 check "jsonnet ok.jsonnet" ran "$(jn ok.jsonnet)"
-check "  ...evaluates exactly the checked file, JSONNET_PATH unset" "$cfg/ok.jsonnet jpath=" "$(ranfile)"
+check "  ...evaluates exactly the checked file, empty environment (no JSONNET_*)" "$cfg/ok.jsonnet env=" "$(ranfile)"
 check "jsonnet nested.jsonnet (imports inside the folder)" ran "$(jn nested.jsonnet)"
 check "jsonnet --version" ran "$(jn --version)"
 check "jsonnet str.jsonnet (importstr)" refused "$(jn str.jsonnet)"

@@ -4,8 +4,10 @@
 #   jsonnet <file.jsonnet>      the file and its imports checked by relay-jsonnet-check (as for gmailctl): inside the
 #                               config's folder, no importstr / importbin, no link, no `..`
 #   jsonnet --version
-# Any flag (-e, -J, -o, --ext-*, --tla-*…) is refused: none may read another file or add a library path. JSONNET_PATH
-# is unset for the same reason. The real binary is in a 0711 folder; guard-bash refuses commands that name it.
+# Any flag (-e, -J, -o, --ext-*, --tla-*…) is refused: none may read another file or add a library path. The real
+# binary runs with an empty environment: go-jsonnet reads JSONNET_PATH (library path) and JSONNET_CPU_PROFILE /
+# JSONNET_MEM_PROFILE (it creates those files: an overwrite of any file the relay can write). The real binary is in a
+# 0711 folder; guard-bash refuses commands that name it.
 set -euo pipefail
 
 REAL=/usr/local/lib/jsonnet/jsonnet
@@ -18,8 +20,8 @@ ko() {
 
 [ "$#" -eq 1 ] || ko "usage: jsonnet <file.jsonnet> (one file, no option), or jsonnet --version"
 case "$1" in
-  --version) exec env -u JSONNET_PATH "$REAL" --version ;;
+  --version) exec env -i "$REAL" --version ;;
   -*) ko "option '$1' is not accepted: jsonnet <file.jsonnet> only" ;;
 esac
 top=$("$CHECK" "$1") || exit 1
-exec env -u JSONNET_PATH "$REAL" "$top"
+exec env -i "$REAL" "$top"

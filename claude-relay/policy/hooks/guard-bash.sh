@@ -211,8 +211,11 @@ fi
 if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
   deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
 fi
-# Same for jsonnet (#41): the real binary would evaluate importstr of any file; only the wrapper runs it.
-if grep -Eq '/usr/local/lib/jsonnet' <<<"$cmd"; then
+# Same for jsonnet (#41): the real binary would evaluate importstr of any file; only the wrapper runs it. Also by a
+# relative path (`cd /usr/local/lib && ./jsonnet/jsonnet`, `./jsonnet` inside its folder), review of #42. Limit:
+# quoting or variables can still spell it (the 0711 folder and the classifier are the other layers). gmailctl keeps
+# the literal path only (operator's decision B, #27).
+if grep -Eq '/usr/local/lib/jsonnet|lib/+jsonnet|(^|[^A-Za-z0-9_.~-])(\./+)?jsonnet/|\./+jsonnet([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real jsonnet binary skips the relay's import check. Run 'jsonnet <file.jsonnet>'"
 fi
 # gmailctl (operator's decision B, 2026-12-17): only its writes are confirmed, when written plainly in command position
