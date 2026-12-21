@@ -219,6 +219,60 @@ deny	gh alias set m 'pr merge'
 deny	gh alias import aliases.yml
 allow	gh repo deploy-key list
 allow	gh alias list
+# A read shape cannot carry a second command or a file: quotes are read as the shell reads them.
+ask	gh api graphql -f query="a\" -f b=" ; gh api repos/example/repo/issues -f title=x ; echo "
+ask	gh api graphql -F query='@m.graphql'
+ask	gh api graphql -F query="@m.graphql"
+ask	gh api graphql -F query=\@m.graphql
+ask	cat m.txt | gh api graphql -F query='@-'
+ask	gh api graphql -f query='query { viewer { login } }' -F v='@/etc/hostname'
+ask	gh api graphql -f query="query { viewer { login } }"
+# gh after a shell keyword, eval or another wrapper.
+ask	if true; then gh api -XDELETE repos/example/repo/git/refs/heads/x; fi
+ask	for i in 1; do gh api repos/example/repo/issues -f title=x; done
+deny	if true; then gh pr merge 3; fi
+deny	eval gh pr merge 3
+deny	stdbuf -o0 gh pr merge 3
+deny	! gh pr merge 3
+# Quotes, escapes, braces and variables do not hide a flag, a subcommand or gh itself.
+ask	gh api "-XPUT" repos/example/repo/pulls/3/merge
+ask	gh api '-X' PUT repos/example/repo/pulls/3/merge
+ask	gh api -\X PUT repos/example/repo/pulls/3/merge
+ask	gh api --me''thod PUT repos/example/repo/pulls/3/merge
+ask	gh api {repos/example/repo/pulls/3/merge,-XPUT}
+ask	gh api repos/example/repo/issues '-f' title=x
+ask	gh api repos/example/repo/issues "--input" p.json
+ask	gh api repos/example/repo/issues $'-f' title=x
+ask	"gh" api -XDELETE repos/example/repo/git/refs/heads/x
+ask	\gh api -XDELETE repos/example/repo/git/refs/heads/x
+ask	gh ap''i -XDELETE repos/example/repo/git/refs/heads/x
+ask	GH=gh; $GH api -XDELETE repos/example/repo/git/refs/heads/x
+ask	gh api repos/example/repo/issues/3 -H 'X-HTTP-Method-Override: PATCH'
+deny	gh pr "merge" 3
+deny	gh "pr" merge 3
+deny	"gh" pr merge 3
+deny	\gh pr merge 3
+deny	gh p''r merge 3
+deny	gh repo "edit" --visibility public
+# gh's configuration (aliases) moved elsewhere, extensions, other repository settings.
+deny	GH_CONFIG_DIR=/tmp/x gh m 3
+deny	XDG_CONFIG_HOME=/tmp/x gh m 3
+deny	gh extension install owner/gh-x
+deny	gh release delete-asset v1 a.zip
+deny	gh repo unarchive example/repo
+# Reads stay free: other commands on the line, redirects, multi-line or --jq= queries, the word mutation elsewhere.
+allow	gh api repos/example/repo/contents/x --jq .content | cut -f1
+allow	gh api repos/example/repo/tarball/main | tar -xzf -
+allow	rm -rf tmp && gh api repos/example/repo/pulls
+allow	gh api repos/example/repo/commits --jq '.[].commit.message' | grep -i mutation
+allow	gh api graphql -f query='query { viewer { login } }' > out.json
+allow	gh api graphql -f query='query { viewer { login } }' 2>/dev/null
+allow	gh api graphql --jq=.data -f query='query { viewer { login } }'
+allow	gh api graphql -f query='query {<NL>  viewer { login }<NL>}'
+# Accepted: a gh api write written as text on the line is asked too (any wrapper or position is caught).
+ask	git commit -m "docs: say gh api -f is asked"
+deny	git commit -m "never run gh pr merge" && gh pr merge 3 --admin
+ask	git commit -m "never run gh pr merge"
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions

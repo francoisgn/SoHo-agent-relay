@@ -172,35 +172,94 @@ if grep -Eq "${B}curl${E}" <<<"$cmd" && grep -Eq "UNIFI_API_KEY|api\.gandi\.net"
   && grep -Eiq "[[:space:]](-[a-zA-Z]*X[[:space:]]*|--request[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-d|--data[a-z-]*|--json|-T|--upload-file|-F|--form)([[:space:]=]|\$)" <<<"$cmd"; then
   ask "write with raw curl to the UniFi console or to the Gandi API (DNS zone)"
 fi
-# gh: options may sit between `gh`, the command group and the subcommand (`gh pr -R o/r merge 3`).
+# --- gh (GitHub CLI) ---------------------------------------------------------------------
+# Options may sit between `gh`, the command group and the subcommand (`gh pr -R o/r merge 3`).
 GO='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*'
-# gh api: reads are free; a write is confirmed. A write is any method that is not a literal GET, however it is spelled
-# (`-X PUT`, `-XPUT`, `-iX PUT`, `-X=PUT`, `--method=put`, `-X "$M"`), or fields or a body (`-f`, `-F`, `--input`,
-# also clustered or attached). GraphQL is free only as a plain inline query (`gh api graphql -f query='query …'`,
-# literal values, no `@file`, no substitution, no `mutation`), recognised by its endpoint, never by the word alone.
-if grep -Eq "${B}gh${GO}[[:space:]]+api${E}" <<<"$cmd"; then
-  grep -Eq "mutation" <<<"$cmd" && ask "GitHub GraphQL mutation"
-  while IFS= read -r m; do
-    v=$(sed -E 's/^[[:space:]]*(-[a-zA-Z]*X|--method)[[:space:]=]*//' <<<"$m")
-    if ! [[ $v =~ ^[\"\']?[Gg][Ee][Tt][\"\']?$ ]]; then
-      ask "GitHub API write (gh api with a method other than GET)"
-      break
-    fi
-  done < <(grep -oE "[[:space:]](-[a-zA-Z]*X|--method)([[:space:]]*=[[:space:]]*|[[:space:]]+)?[^[:space:];&|)]*" <<<"$cmd")
-  # Plain GraphQL reads are taken out before the field check: their `-f query=…` is not a write.
-  V="('[^']*'|\"[^\"\$\`]*\"|[^-[:space:]@\$\`'\";&|()<>][^[:space:]\$\`'\";&|()<>]*)"
-  GQ="gh[[:space:]]+api[[:space:]]+graphql([[:space:]]+((-f|-F|--field|--raw-field)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=${V}|(-q|--jq|-t|--template)[[:space:]]+${V}|--paginate|--slurp|--silent))*[[:space:]]*(\$|[;&|)])"
-  rest=$(sed -E "s#${GQ}#gql-read;#g" <<<"$cmd") || rest=$cmd # sed failing: every field is a write
-  if grep -Eq "[[:space:]](-[a-zA-Z]*[fF]|--field|--raw-field|--input)" <<<"$rest"; then
-    ask "GitHub API write (gh api with fields or a body)"
-  elif grep -Eq "gh${GO}[[:space:]]+api[[:space:]]([^;&|]*[[:space:]])?graphql${E}" <<<"$rest"; then
-    ask "GitHub GraphQL call outside a plain inline query"
-  fi
+# What stays with the operator, after `gh` (also matched on the quote-free copy of each command below).
+GD="${GO}[[:space:]]+(pr${GO}[[:space:]]+merge|repo${GO}[[:space:]]+(delete|edit|rename|archive|unarchive|deploy-key${GO}[[:space:]]+(add|delete))|(ssh-key|gpg-key)${GO}[[:space:]]+(add|delete)|alias${GO}[[:space:]]+(set|import)|extension${GO}[[:space:]]+(install|upgrade)|secret|variable|ruleset|workflow|auth|release${GO}[[:space:]]+(delete|delete-asset))([[:space:]]|\$)"
+GDENY="merging, repository settings, deploy and account keys, gh aliases and extensions, secrets, variables, rulesets, workflows, auth and release deletion stay with the operator"
+if grep -Eq "${B}gh${GD}" <<<"$cmd"; then
+  deny "$GDENY"
 fi
-# Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'`, `command gh …` or an
-# option before the subcommand. Deploy keys, account keys and aliases are credentials or spellings outside the policy.
-if grep -Eq "${B}gh${GO}[[:space:]]+(pr${GO}[[:space:]]+merge|repo${GO}[[:space:]]+(delete|edit|rename|archive|deploy-key${GO}[[:space:]]+(add|delete))|(ssh-key|gpg-key)${GO}[[:space:]]+(add|delete)|alias${GO}[[:space:]]+(set|import)|secret|variable|ruleset|workflow|release${GO}[[:space:]]+delete)${E}" <<<"$cmd"; then
-  deny "merging, repository settings, deploy and account keys, gh aliases, secrets, variables, rulesets, workflows and release deletion stay with the operator"
+# gh's own configuration (aliases, extensions, hosts) read from another directory.
+if grep -Eq "(GH_CONFIG_DIR|XDG_CONFIG_HOME)[[:space:]]*=" <<<"$cmd"; then
+  deny "moving gh's configuration directory (GH_CONFIG_DIR, XDG_CONFIG_HOME) would bypass the gh rules"
+fi
+# The commands of the line, split where the shell splits them (; & | ( ) ` newline), quotes respected, then read
+# twice: as written (raw), and without quotes, backslashes and braces (`"gh" p''r merge`, `-\X`, `{a,-XPUT}`).
+gh_split() {
+  # awk (BSD and GNU): the whole command as one record, one character at a time; \037 ends each command.
+  printf '%s' "$1" | awk 'BEGIN { RS = "\001" } {
+    n = length($0); q = ""; out = ""
+    for (i = 1; i <= n; i++) {
+      c = substr($0, i, 1)
+      if (q != "") {
+        out = out c
+        if (q == "\047") { if (c == "\047") q = "" }
+        else if (c == "\\") { i++; out = out substr($0, i, 1) }
+        else if (c == "\"") q = ""
+        continue
+      }
+      if (c == "\\") { i++; out = out c substr($0, i, 1) }
+      else if (c == "\047" || c == "\"") { q = c; out = out c }
+      else if (index(";&|()`\n", c)) out = out "\037"
+      else out = out c
+    }
+    printf "%s\037", out
+  }'
+}
+gh_plain() { # sets $p (no subshell: called once per command of the line)
+  p=${1//\$\'/\'}
+  p=${p//\$\"/\"}
+  p=${p//\'/}
+  p=${p//\"/}
+  p=${p//\\/}
+  p=${p//[\{\},]/ }
+}
+# Command position inside one command: shell keywords, wrappers with their options, assignments, a path.
+GP='^[[:space:]]*((then|do|else|elif|if|while|until|!|eval|time|exec|command|builtin|env|nohup|nice|timeout|stdbuf|setsid|sudo|xargs|watch|relay-root|(ba|da|z|k)?sh)([[:space:]]+(-[^[:space:]]*|[0-9]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+)*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?gh'
+# A plain inline GraphQL read: literal single-quoted fields, `-F` with a bare word that cannot name a file, output
+# options, a redirect to a file. Anything else on `gh api graphql` is asked.
+GV="'[^']*'"
+GQ="^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]]+graphql([[:space:]]+((-f|--raw-field)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=${GV}|(-F|--field)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.:-]+|(-q|--jq|-t|--template)([[:space:]]+|=)(${GV}|[A-Za-z0-9_.]+)|--paginate|--slurp|--silent))*([[:space:]]+2?>[[:space:]]*[A-Za-z0-9_./-]+)*[[:space:]]*\$"
+gh_plain "$cmd"
+plain=$p
+if [[ $plain =~ (^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$) || $plain =~ \$\{?[A-Za-z_][A-Za-z0-9_]*\}?[[:space:]]+(api|pr|repo|alias|extension|secret|variable|ruleset|workflow|release|auth|ssh-key|gpg-key)([[:space:]]|$) ]]; then
+  while IFS= read -r -d $'\x1f' seg; do
+    [[ $seg == *[gG$]* ]] || continue
+    gh_plain "$seg"
+    [[ $p == *gh* || $p == *\$* ]] || continue
+    [[ $p =~ (api|pr|repo|alias|extension|secret|variable|ruleset|workflow|release|auth|key) ]] || continue
+    if [[ $p =~ ${GP}${GD} ]]; then
+      deny "$GDENY"
+    fi
+    if [[ $p =~ (^|[[:space:]/])gh${GD} ]]; then
+      ask "a refused gh command outside a plain command position (check it is only text)"
+    fi
+    if [[ $p =~ \$\{?[A-Za-z_][A-Za-z0-9_]*\}?[[:space:]]+(api|pr|repo|alias|extension|secret|variable|ruleset|workflow|release|auth|ssh-key|gpg-key)([[:space:]]|$) ]]; then
+      ask "gh run through a variable"
+    fi
+    [[ $p =~ (^|[[:space:]/])gh${GO}[[:space:]]+api([[:space:]]|$) ]] || continue
+    if [[ $seg =~ $GQ ]]; then
+      [[ $seg == *mutation* ]] && ask "GitHub GraphQL mutation"
+      continue
+    fi
+    # Any method that is not a literal GET, however it is spelled; fields or a body; a method override header.
+    while IFS= read -r m; do
+      v=$(sed -E 's/^[[:space:]]*(-[a-zA-Z]*X|--method)[[:space:]=]*//' <<<"$m")
+      if ! [[ $v =~ ^[Gg][Ee][Tt]$ ]]; then
+        ask "GitHub API write (gh api with a method other than GET)"
+        break
+      fi
+    done < <(grep -oE "(^|[[:space:]])(-[a-zA-Z]*X|--method)(=|[[:space:]]+)?[^[:space:]]*" <<<"$p")
+    if [[ $p =~ (^|[[:space:]])(-[a-zA-Z]*[fF]|--field|--raw-field|--input) ]]; then
+      ask "GitHub API write (gh api with fields or a body)"
+    elif [[ $p =~ [Mm][Ee][Tt][Hh][Oo][Dd]-[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Ee] ]]; then
+      ask "GitHub API write (method override header)"
+    elif [[ $p =~ (^|[[:space:]])graphql([[:space:]]|$) ]]; then
+      ask "GitHub GraphQL call outside a plain inline query"
+    fi
+  done < <(gh_split "$cmd")
 fi
 # SSH keys and client config (managed rules deny Read/Edit of ~/.ssh, but not `cat`, `grep -r` or a `..` path).
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then
