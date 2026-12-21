@@ -226,7 +226,7 @@ ask	gh api graphql -F query="@m.graphql"
 ask	gh api graphql -F query=\@m.graphql
 ask	cat m.txt | gh api graphql -F query='@-'
 ask	gh api graphql -f query='query { viewer { login } }' -F v='@/etc/hostname'
-ask	gh api graphql -f query="query { viewer { login } }"
+allow	gh api graphql -f query="query { viewer { login } }"
 # gh after a shell keyword, eval or another wrapper.
 ask	if true; then gh api -XDELETE repos/example/repo/git/refs/heads/x; fi
 ask	for i in 1; do gh api repos/example/repo/issues -f title=x; done
@@ -269,10 +269,41 @@ allow	gh api graphql -f query='query { viewer { login } }' > out.json
 allow	gh api graphql -f query='query { viewer { login } }' 2>/dev/null
 allow	gh api graphql --jq=.data -f query='query { viewer { login } }'
 allow	gh api graphql -f query='query {<NL>  viewer { login }<NL>}'
-# Accepted: a gh api write written as text on the line is asked too (any wrapper or position is caught).
-ask	git commit -m "docs: say gh api -f is asked"
+allow	git commit -m "docs: say gh api -f is asked"
 deny	git commit -m "never run gh pr merge" && gh pr merge 3 --admin
-ask	git commit -m "never run gh pr merge"
+allow	git commit -m "never run gh pr merge"
+# A line that mentions gh is free only if every command on it reads as plain words: anything else is asked.
+ask	gh api repos/example/repo/pulls/3/merge 2>&1 -XPUT
+ask	gh api repos/example/repo/issues 2>&1 -f title=x
+ask	gh api repos/example/repo/git/refs/heads/x >/dev/null 2>&1 -X DELETE
+ask	gh api repos/example/repo/issues &>/dev/null -f title=x
+ask	gh api repos/example/repo/pulls/3/merge $() -XPUT
+ask	gh api repos/example/repo/pulls/3/merge `true` -XPUT
+ask	gh api repos/example/repo/issues $(echo -f) title=x
+ask	gh api -H $'X-A: a\'b;c' repos/example/repo/pulls/3/merge -XPUT
+ask	gh${IFS}api${IFS}-XDELETE${IFS}repos/example/repo/git/refs/heads/x
+ask	gh${IFS}pr${IFS}merge${IFS}3
+ask	gh ${E}api -XDELETE repos/example/repo/git/refs/heads/x
+ask	gh api repos/example/repo/pulls/3/merge $E-XPUT
+ask	gh api repos/example/repo/pulls/3/merge -${e}XPUT
+ask	M=-XPUT; gh api repos/example/repo/pulls/3/merge $M
+ask	V=merge; gh pr $V 3
+ask	gh pr $(echo merge) 3
+ask	gh api repos/example/repo/pulls/3/merge $'-\x58PUT'
+ask	printf '%s\n' -XDELETE repos/example/repo/git/refs/heads/x | xargs gh api
+ask	echo merge 3 | xargs gh pr
+ask	f() { gh "$@"; }; f api -XDELETE repos/example/repo/git/refs/heads/x
+ask	gh m 3
+deny	HOME=/tmp/h gh m 3
+deny	env GH_CONFIG_D''IR=/tmp/x gh m 3
+deny	printf 'aliases:\n    m: pr merge\n' >> ~/.config/gh/config.yml
+deny	flock /tmp/l gh pr merge 3
+deny	timeout 30 gh pr merge 3
+allow	gh api graphql -f query='query { viewer { login } }' 2>&1
+allow	gh api repos/$OWNER/$REPO/pulls/$n --jq .title
+allow	gh pr view 3 --json title,body | jq -r .title
+allow	gh --version
+allow	grep -rn gh-pages docs/
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions

@@ -182,84 +182,9 @@ if grep -Eq "${B}gh${GD}" <<<"$cmd"; then
   deny "$GDENY"
 fi
 # gh's own configuration (aliases, extensions, hosts) read from another directory.
-if grep -Eq "(GH_CONFIG_DIR|XDG_CONFIG_HOME)[[:space:]]*=" <<<"$cmd"; then
-  deny "moving gh's configuration directory (GH_CONFIG_DIR, XDG_CONFIG_HOME) would bypass the gh rules"
-fi
-# The commands of the line, split where the shell splits them (; & | ( ) ` newline), quotes respected, then read
-# twice: as written (raw), and without quotes, backslashes and braces (`"gh" p''r merge`, `-\X`, `{a,-XPUT}`).
-gh_split() {
-  # awk (BSD and GNU): the whole command as one record, one character at a time; \037 ends each command.
-  printf '%s' "$1" | awk 'BEGIN { RS = "\001" } {
-    n = length($0); q = ""; out = ""
-    for (i = 1; i <= n; i++) {
-      c = substr($0, i, 1)
-      if (q != "") {
-        out = out c
-        if (q == "\047") { if (c == "\047") q = "" }
-        else if (c == "\\") { i++; out = out substr($0, i, 1) }
-        else if (c == "\"") q = ""
-        continue
-      }
-      if (c == "\\") { i++; out = out c substr($0, i, 1) }
-      else if (c == "\047" || c == "\"") { q = c; out = out c }
-      else if (index(";&|()`\n", c)) out = out "\037"
-      else out = out c
-    }
-    printf "%s\037", out
-  }'
-}
-gh_plain() { # sets $p (no subshell: called once per command of the line)
-  p=${1//\$\'/\'}
-  p=${p//\$\"/\"}
-  p=${p//\'/}
-  p=${p//\"/}
-  p=${p//\\/}
-  p=${p//[\{\},]/ }
-}
-# Command position inside one command: shell keywords, wrappers with their options, assignments, a path.
-GP='^[[:space:]]*((then|do|else|elif|if|while|until|!|eval|time|exec|command|builtin|env|nohup|nice|timeout|stdbuf|setsid|sudo|xargs|watch|relay-root|(ba|da|z|k)?sh)([[:space:]]+(-[^[:space:]]*|[0-9]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+)*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?gh'
-# A plain inline GraphQL read: literal single-quoted fields, `-F` with a bare word that cannot name a file, output
-# options, a redirect to a file. Anything else on `gh api graphql` is asked.
-GV="'[^']*'"
-GQ="^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]]+graphql([[:space:]]+((-f|--raw-field)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=${GV}|(-F|--field)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.:-]+|(-q|--jq|-t|--template)([[:space:]]+|=)(${GV}|[A-Za-z0-9_.]+)|--paginate|--slurp|--silent))*([[:space:]]+2?>[[:space:]]*[A-Za-z0-9_./-]+)*[[:space:]]*\$"
-gh_plain "$cmd"
-plain=$p
-if [[ $plain =~ (^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$) || $plain =~ \$\{?[A-Za-z_][A-Za-z0-9_]*\}?[[:space:]]+(api|pr|repo|alias|extension|secret|variable|ruleset|workflow|release|auth|ssh-key|gpg-key)([[:space:]]|$) ]]; then
-  while IFS= read -r -d $'\x1f' seg; do
-    [[ $seg == *[gG$]* ]] || continue
-    gh_plain "$seg"
-    [[ $p == *gh* || $p == *\$* ]] || continue
-    [[ $p =~ (api|pr|repo|alias|extension|secret|variable|ruleset|workflow|release|auth|key) ]] || continue
-    if [[ $p =~ ${GP}${GD} ]]; then
-      deny "$GDENY"
-    fi
-    if [[ $p =~ (^|[[:space:]/])gh${GD} ]]; then
-      ask "a refused gh command outside a plain command position (check it is only text)"
-    fi
-    if [[ $p =~ \$\{?[A-Za-z_][A-Za-z0-9_]*\}?[[:space:]]+(api|pr|repo|alias|extension|secret|variable|ruleset|workflow|release|auth|ssh-key|gpg-key)([[:space:]]|$) ]]; then
-      ask "gh run through a variable"
-    fi
-    [[ $p =~ (^|[[:space:]/])gh${GO}[[:space:]]+api([[:space:]]|$) ]] || continue
-    if [[ $seg =~ $GQ ]]; then
-      [[ $seg == *mutation* ]] && ask "GitHub GraphQL mutation"
-      continue
-    fi
-    # Any method that is not a literal GET, however it is spelled; fields or a body; a method override header.
-    while IFS= read -r m; do
-      v=$(sed -E 's/^[[:space:]]*(-[a-zA-Z]*X|--method)[[:space:]=]*//' <<<"$m")
-      if ! [[ $v =~ ^[Gg][Ee][Tt]$ ]]; then
-        ask "GitHub API write (gh api with a method other than GET)"
-        break
-      fi
-    done < <(grep -oE "(^|[[:space:]])(-[a-zA-Z]*X|--method)(=|[[:space:]]+)?[^[:space:]]*" <<<"$p")
-    if [[ $p =~ (^|[[:space:]])(-[a-zA-Z]*[fF]|--field|--raw-field|--input) ]]; then
-      ask "GitHub API write (gh api with fields or a body)"
-    elif [[ $p =~ [Mm][Ee][Tt][Hh][Oo][Dd]-[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Ee] ]]; then
-      ask "GitHub API write (method override header)"
-    elif [[ $p =~ (^|[[:space:]])graphql([[:space:]]|$) ]]; then
-      ask "GitHub GraphQL call outside a plain inline query"
-    fi
-  done < <(gh_split "$cmd")
+if grep -Eq "(GH_CONFIG_DIR|XDG_CONFIG_HOME)[[:space:]]*=|(^|[^[:alnum:]_])\.config/+gh([/[:space:]\"';&|)]|\$)" <<<"$cmd" \
+  || grep -Eq "(GH_CONFIG_DIR|XDG_CONFIG_HOME)[[:space:]]*=" <<<"${cmd//[\'\"\\]/}"; then
+  deny "gh's configuration (~/.config/gh, GH_CONFIG_DIR, XDG_CONFIG_HOME) holds its aliases: it stays with the operator"
 fi
 # SSH keys and client config (managed rules deny Read/Edit of ~/.ssh, but not `cat`, `grep -r` or a `..` path).
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then
@@ -318,6 +243,205 @@ gmt=$(awk '
   }' <<<"$cmd") || gmt=$cmd
 if grep -Eq "$GMW" <<<"$gmt"; then
   ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"
+fi
+
+# --- gh, command by command ------------------------------------------------------------------
+# A line that mentions gh is read with a closed grammar: commands joined by ; && || | or a newline, each made of
+# plain words (letters, digits, `_ . / : = @ , + % ^ ~ * ? [ ] ! -`, `$NAME`, `${NAME}`, a backslash before one of
+# them, '…', "…" without $ ` or \) and simple redirections to a file. A line that does not read that way is asked:
+# what the guard cannot read, it does not let through. Heredoc bodies written to a file are text (`gmt`, above).
+# Known limit: a copy or link of the gh binary under another name, or a script file, is not seen (classifier, token
+# scopes and branch protection are the other layers).
+gh_ask=""
+gh_line() { [ -n "$gh_ask" ] || gh_ask=$1; }
+# One command: GW (words without quotes), GR (as written). Decides for the gh invocation starting at index $1.
+# $2 = 1 when gh is in command position (directly or after a wrapper), 0 when it is only an argument.
+gh_check() {
+  local i=$(($1 + 1)) pos=$2 n=${#GW[@]} grp sub w j k c v ep="" meth="" fld=0 gql_bad=0 hdr=0 rest
+  if ((i >= n)); then return; fi
+  grp=${GW[i]}
+  if [[ ${GR[i]} == *'$'* ]]; then gh_line "gh with a command group from a variable"; return; fi
+  if [[ $grp == -* ]]; then
+    [[ $grp =~ ^(--version|--help|-h)$ ]] && ((i + 1 == n)) && return
+    gh_line "gh with an option before the command group"; return
+  fi
+  # The subcommand: the next word that is not an option (-R/--repo take a value).
+  sub="" k=0
+  for ((j = i + 1; j < n; j++)); do
+    [[ $grp == api ]] && break
+    w=${GW[j]}
+    if [[ $w == -R || $w == --repo ]]; then j=$((j + 1)); continue; fi
+    [[ $w == -* ]] && continue
+    if [[ ${GR[j]} == *'$'* ]]; then gh_line "gh with a subcommand from a variable"; return; fi
+    if [[ -z $sub ]]; then sub=$w; k=$j; else break; fi
+  done
+  local sub2=""
+  for ((j = k + 1; k > 0 && j < n; j++)); do [[ ${GW[j]} == -* ]] || { sub2=${GW[j]}; break; }; done
+  local refused=0
+  case $grp in
+    pr) [[ $sub == merge ]] && refused=1 ;;
+    repo) [[ $sub =~ ^(delete|edit|rename|archive|unarchive)$ ]] && refused=1
+      [[ $sub == deploy-key && $sub2 =~ ^(add|delete)$ ]] && refused=1 ;;
+    ssh-key | gpg-key) [[ $sub =~ ^(add|delete)$ ]] && refused=1 ;;
+    alias) [[ $sub =~ ^(set|import)$ ]] && refused=1 ;;
+    extension) [[ $sub =~ ^(install|upgrade)$ ]] && refused=1 ;;
+    secret | variable | ruleset | workflow | auth) refused=1 ;;
+    release) [[ $sub =~ ^(delete|delete-asset)$ ]] && refused=1 ;;
+    config) [[ $sub == set ]] && gh_line "gh config set" ;;
+    api) ;;
+    agent-task | attestation | browse | cache | codespace | completion | copilot | gist | help | issue | label | org | \
+      preview | project | run | search | status) ;;
+    *) ((pos)) && gh_line "gh with an unknown command (an alias or an extension)" ;;
+  esac
+  if ((refused)); then
+    if ((pos)); then deny "$GDENY"; else gh_line "a refused gh command given as an argument"; fi
+    return
+  fi
+  [[ $grp == api ]] || return
+  # gh api: options and their values, the endpoint.
+  for ((j = i + 1; j < n; j++)); do
+    w=${GW[j]} v="" c=""
+    # An option, or a word that may become one, built from a variable: unknown until the shell runs it.
+    if [[ ${GR[j]} =~ ^(\$|[\'\"]*-) && ${GR[j]} == *'$'* ]]; then gh_line "gh api with an option from a variable"; return; fi
+    case $w in
+      --method=*) meth=${w#--method=} ;;
+      --method) j=$((j + 1)); meth=${GW[j]-} ;;
+      --field=* | --raw-field=*) fld=1; v=${w#*=}; [[ $w == --field=* ]] && c=F || c=f ;;
+      --field | --raw-field) fld=1; j=$((j + 1)); v=${GW[j]-}; [[ $w == --field ]] && c=F || c=f ;;
+      --input | --input=*) gh_line "GitHub API write (gh api with a body)"; return ;;
+      --header=*) v=${w#--header=}; hdr=1 ;;
+      --header) j=$((j + 1)); v=${GW[j]-}; hdr=1 ;;
+      --jq | --template | --preview | --hostname | --cache) j=$((j + 1)) ;;
+      --*) ;;
+      -?*)
+        # A cluster of short flags: the first that takes a value ends it (value attached or next word).
+        rest=${w#-}
+        while [ -n "$rest" ]; do
+          c=${rest:0:1} rest=${rest:1}
+          case $c in
+            X | f | F | H | q | t | p)
+              if [ -n "$rest" ]; then v=${rest#=}; else j=$((j + 1)); v=${GW[j]-}; fi
+              rest="" ;;
+            *) c="" ;;
+          esac
+        done
+        case $c in
+          X) meth=$v ;;
+          f | F) fld=1 ;;
+          H) hdr=1 ;;
+        esac
+        ;;
+      *) [ -z "$ep" ] && ep=$w ;;
+    esac
+    if [[ $c == F && $v == *=@* ]]; then gql_bad=1; fi
+    if [[ $c == [fF] && $v == *mutation* ]]; then gql_bad=1; fi
+    if ((hdr)) && [[ $v =~ [Mm][Ee][Tt][Hh][Oo][Dd]-[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Ee] ]]; then
+      gh_line "GitHub API write (method override header)"; return
+    fi
+    hdr=0
+    if [[ -n $meth && ! $meth =~ ^[Gg][Ee][Tt]$ ]]; then gh_line "GitHub API write (gh api with a method other than GET)"; return; fi
+    meth=""
+  done
+  if ((fld)); then
+    if [[ $ep != graphql ]]; then
+      gh_line "GitHub API write (gh api with fields)"
+    elif ((gql_bad)); then
+      gh_line "GitHub GraphQL mutation, or a query read from a file"
+    fi
+  fi
+}
+gh_words() { # the plain words of one command, as GW / GR; returns 1 when it does not read as plain words
+  local s=$1 w r
+  GW=() GR=()
+  local WP="([A-Za-z0-9_./:=@,+%^~*?!-]|\\]|\\[|\\\$[A-Za-z_][A-Za-z0-9_]*|\\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\\\[A-Za-z0-9_./:=@,+%^~*?!-]|'[^']*'|\"[^\"\$\`\\\\]*\")"
+  while :; do
+    s=${s#"${s%%[![:space:]]*}"}
+    [ -z "$s" ] && return 0
+    if [[ $s =~ ^[0-9]*(\>\>?|\<)\&[0-9-]([[:space:]]|$) ]]; then s=${s:${#BASH_REMATCH[0]}}; continue; fi
+    if [[ $s =~ ^[0-9]*(\>\>?|\<)[[:space:]]* ]]; then
+      s=${s:${#BASH_REMATCH[0]}}
+      [[ $s =~ ^${WP}+ ]] || return 1
+      s=${s:${#BASH_REMATCH[0]}}; continue
+    fi
+    [[ $s =~ ^${WP}+ ]] || return 1
+    r=${BASH_REMATCH[0]} s=${s:${#r}}
+    [[ -z $s || $s == [[:space:]]* ]] || return 1
+    w=${r//\'/} w=${w//\"/} w=${w//\\/}
+    GW+=("$w") GR+=("$r")
+  done
+}
+ghx=${gmt//\$\'/\'}
+ghx=${ghx//[\'\"\\]/}
+if [[ $cmd =~ [$'\x01'-$'\x08'$'\x0b'-$'\x1f'$'\x7f'] ]]; then
+  ask "control character in the command"
+elif [[ $ghx =~ (^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$) ]]; then
+  # The line, cut at ; && || | and newlines outside quotes; each part must read as plain words.
+  parts=() part="" t=$gmt ok=1
+  while [ -n "$t" ]; do
+    if [[ $t =~ ^[0-9]*\>\&[0-9-] ]]; then
+      part+=${BASH_REMATCH[0]} t=${t:${#BASH_REMATCH[0]}}
+    elif [[ $t =~ ^\'[^\']*\' || $t =~ ^\"[^\"\$\`\\]*\" || $t =~ ^[^\'\"\;\&\|\>$'\n']+ || $t =~ ^\> ]]; then
+      part+=${BASH_REMATCH[0]} t=${t:${#BASH_REMATCH[0]}}
+    elif [[ $t =~ ^(\&\&|\|\||\;|\||$'\n') ]]; then
+      parts+=("$part") part="" t=${t:${#BASH_REMATCH[0]}}
+    elif [[ $t =~ ^[0-9]*\>\&[0-9-] ]]; then
+      part+=${BASH_REMATCH[0]} t=${t:${#BASH_REMATCH[0]}}
+    else
+      ok=0; break
+    fi
+  done
+  parts+=("$part")
+  if ((ok)); then
+    for part in "${parts[@]}"; do
+      [[ $part == *[gG]* || $part == *'$'* ]] || continue
+      if ! gh_words "$part"; then ok=0; break; fi
+      ((${#GW[@]})) || continue
+      # Assignments, then wrappers (with their options and one argument for timeout/flock), then the command.
+      j=0 home=0
+      while ((j < ${#GW[@]})) && [[ ${GR[j]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+        [[ ${GW[j]} =~ ^(HOME|GH_CONFIG_DIR|XDG_CONFIG_HOME)= ]] && home=1
+        j=$((j + 1))
+      done
+      xa=0
+      while ((j < ${#GW[@]})); do
+        w=${GW[j]##*/}
+        case $w in
+          then | do | else | elif | if | while | until | '!' | eval | time | exec | command | builtin | nohup | setsid | \
+            relay-root | unbuffer | chronic) j=$((j + 1)) ;;
+          env | sudo | nice | stdbuf | watch)
+            j=$((j + 1))
+            while ((j < ${#GW[@]})) && [[ ${GW[j]} == -* || ${GW[j]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+              [[ ${GW[j]} =~ ^(HOME|GH_CONFIG_DIR|XDG_CONFIG_HOME)= ]] && home=1
+              j=$((j + 1))
+            done ;;
+          timeout | flock)
+            j=$((j + 1))
+            while ((j < ${#GW[@]})) && [[ ${GW[j]} == -* ]]; do j=$((j + 1)); done
+            j=$((j + 1)) ;;
+          xargs) xa=1; j=$((j + 1)); while ((j < ${#GW[@]})) && [[ ${GW[j]} == -* ]]; do j=$((j + 1)); done ;;
+          *) break ;;
+        esac
+      done
+      ((j < ${#GW[@]})) || continue
+      if [[ ${GR[j]} == *'$'* ]]; then
+        gh_line "a command name from a variable on a line that mentions gh"
+      elif [[ ${GW[j]##*/} == gh ]]; then
+        ((home)) && deny "gh with another HOME or configuration directory reads other aliases: it stays with the operator"
+        ((xa)) && gh_line "gh given its arguments by xargs"
+        gh_check "$j" 1
+      elif [[ ${GW[j]##*/} =~ ^((ba|da|z|k)?sh|ssh|su)$ ]]; then
+        for ((k = j + 1; k < ${#GW[@]}; k++)); do
+          [[ ${GW[k]} =~ (^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$) ]] && gh_line "gh inside a shell string"
+        done
+      else
+        for ((k = j + 1; k < ${#GW[@]}; k++)); do
+          [[ ${GW[k]##*/} == gh ]] && gh_check "$k" 0
+        done
+      fi
+    done
+  fi
+  ((ok)) || gh_line "a line that mentions gh and does not read as plain commands (substitution, expansion, quoting)"
+  [ -z "$gh_ask" ] || ask "$gh_ask"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
