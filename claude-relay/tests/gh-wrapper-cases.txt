@@ -1,0 +1,102 @@
+# Cases of bin/gh (the gh wrapper, #47): "<run|refuse><TAB><arguments as a shell would write them>".
+# Run by tests/test-gh-wrapper.sh against a stub of the real binary. The arguments are what the shell finally
+# passes: every spelling of a command line reduces to these.
+# Reads and ordinary work run.
+run	--version
+run	pr list -R example/repo
+run	pr view 3 --json title
+run	pr create --draft --title "relay: one case" --body "why"
+run	pr comment 3 --body ok
+run	pr --help
+refuse	-R example/repo pr list
+run	issue create --title x --body y
+run	repo view example/repo
+run	repo deploy-key list
+run	alias list
+run	extension list
+run	release list
+run	run view 123 --log-failed
+run	search repos relay
+run	api repos/example/repo/pulls
+run	api -X GET repos/example/repo/issues -f state=open
+run	api repos/example/repo/issues -f title=x
+run	api repos/example/repo/issues/3/comments -f body=ok
+run	api -X DELETE repos/example/repo/git/refs/heads/feat/x
+run	api graphql -f query='query { viewer { login } }'
+run	api graphql -f query='query { repository(owner:"o", name:"r") { pullRequest(number:3) { mergeable } } }'
+run	api graphql -f query=@literal-at-is-text
+# What stays with the operator, whatever the spelling: the arguments below are what bash passes.
+refuse	pr merge 3
+refuse	pr merge 3 --squash --admin
+refuse	pr -R example/repo merge 3
+refuse	pr --repo=example/repo merge 3
+refuse	pr --subject 'a view' merge 3
+refuse	pr -b - --subject view merge 3
+refuse	repo --description 'a b' edit example/repo --visibility public
+refuse	repo edit example/repo --visibility public
+refuse	repo delete example/repo --yes
+refuse	repo rename x
+refuse	repo archive example/repo
+refuse	repo unarchive example/repo
+refuse	repo deploy-key add key.pub --allow-write
+refuse	repo deploy-key delete 123
+refuse	ssh-key add key.pub
+refuse	gpg-key delete 1
+refuse	alias set m 'pr merge'
+refuse	alias import aliases.yml
+refuse	extension install owner/gh-x
+refuse	ext install owner/gh-x
+refuse	extensions upgrade --all
+refuse	secret list
+refuse	variable set X
+refuse	ruleset list
+refuse	workflow run ci.yml
+refuse	release --notes 'a b' delete v1
+refuse	release delete v1
+refuse	release delete-asset v1 a.zip
+refuse	auth token
+refuse	auth status
+refuse	auth git-credential get
+refuse	co 3
+refuse	m 3
+refuse	--repo x pr merge 3
+# gh api: the same targets through the REST API, whatever the method spelling.
+refuse	api -X PUT repos/example/repo/pulls/3/merge
+refuse	api -XPUT repos/example/repo/pulls/3/merge
+refuse	api -iX PUT repos/example/repo/pulls/3/merge
+refuse	api --method=put /repos/example/repo/pulls/3/merge
+refuse	api repos/example/repo/pulls/3/merge -f merge_method=squash
+refuse	api repos/example/repo/pulls/3/merge -H 'X-HTTP-Method-Override: PUT'
+refuse	api https://api.github.com/repos/example/repo/pulls/3/merge -X PUT
+refuse	api repos/{owner}/{repo}/pulls/3/merge -X PUT
+refuse	api repos/example/repo/merges -f base=main -f head=x
+refuse	api -X PATCH repos/example/repo -f visibility=public
+refuse	api -X DELETE repos/example/repo
+refuse	api repos/example/repo/keys -f key=x -F read_only=false
+refuse	api user/keys -f key=x
+refuse	api user/gpg_keys -f armored_public_key=x
+refuse	api repos/example/repo/hooks -f name=web
+refuse	api -X PUT repos/example/repo/collaborators/someone
+refuse	api -X PUT repos/example/repo/branches/main/protection --input p.json
+refuse	api -X DELETE repos/example/repo/branches/main/protection
+refuse	api repos/example/repo/rulesets --input r.json
+refuse	api -X PUT repos/example/repo/actions/secrets/X -f encrypted_value=x
+refuse	api repos/example/repo/actions/variables -f name=X -f value=y
+refuse	api -X PUT repos/example/repo/actions/permissions -F enabled=false
+refuse	api repos/example/repo/actions/workflows/ci.yml/dispatches -f ref=main
+refuse	api repos/example/repo/dispatches -f event_type=x
+refuse	api -X PUT repos/example/repo/environments/prod
+refuse	api repos/example/repo/transfer -f new_owner=x
+refuse	api -X DELETE repos/example/repo/releases/1
+refuse	api -X DELETE repos/example/repo/releases/assets/1
+refuse	api -X PATCH orgs/example -f name=x
+# GraphQL mutations that do the same, inline or read from a file.
+refuse	api graphql -f query='mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+refuse	api graphql -f query='mutation { enablePullRequestAutoMerge(input:{pullRequestId:"x"}) { clientMutationId } }'
+refuse	api graphql -f query='mutation { updateRepository(input:{repositoryId:"x", hasWikiEnabled:false}) { clientMutationId } }'
+refuse	api graphql -f query='mutation { a: deleteBranchProtectionRule(input:{branchProtectionRuleId:"x"}) { clientMutationId } }'
+refuse	api graphql -F query=@MUTATION_FILE
+refuse	api graphql --input MUTATION_FILE
+refuse	api graphql -F query=@-
+refuse	api graphql --input -
+run	api graphql -F query=@QUERY_FILE

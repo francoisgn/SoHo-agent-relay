@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# gh wrapper (#47): refuses what stays with the operator, from the arguments the shell finally passes, so no spelling
+# of the command line (quotes, variables, substitutions, globs, options before the subcommand) gets around it.
+# Refused: pr merge; repo delete|edit|rename|archive|unarchive, repo deploy-key add|delete; ssh-key|gpg-key
+# add|delete; alias set|import|delete; extension install|upgrade|remove|exec; secret, variable, ruleset, workflow;
+# release delete|delete-asset; auth (except `auth git-credential` run by git, the credential helper); an unknown
+# command (an alias or an extension); an option before the subcommand other than -R/--repo. gh api: the same targets
+# through REST (merge, repository settings, keys, hooks, collaborators, branch protection, rulesets, Actions, dispatch,
+# environments, transfer, release deletion, organisations) and GraphQL mutations that merge or change settings, also
+# from a query or body read from a file. Other gh api writes stay with guard-bash's confirmation.
+# The real binary is in a 0711 folder; guard-bash refuses commands that name it. Known limit: a copy of the real
+# binary run under another name is not this wrapper (README, layers).
+set -euo pipefail
+
+REAL=/usr/local/lib/gh/gh
+
+ko() {
+  printf 'gh (relay): %s stays with the operator. Write a handoff for the operator instead.\n' "$*" >&2
+  exit 1
+}
+usage() {
+  printf 'gh (relay): %s\n' "$*" >&2
+  exit 1
+}
+
+[ "$#" -gt 0 ] || exec "$REAL"
+args=("$@")
+i=0
+# The group is always the first word: gh has no option before it but --version / --help.
+grp=${args[0]}
+case $grp in
+  --version | --help | -h) exec "$REAL" "$@" ;;
+  -*) usage "option '$grp' before the command: write gh <command> <subcommand> [options]" ;;
+esac
+i=1
+
+# The subcommand: the next word, after an optional -R/--repo and its value. Any other option before it is refused:
+# cobra skips the word after an unknown option, so `gh pr --x a merge` would be a merge.
+sub="" si=-1
+while ((i < ${#args[@]})); do
+  a=${args[i]}
+  case $a in
+    -R | --repo) i=$((i + 2)) ;;
+    -R?* | --repo=*) i=$((i + 1)) ;;
+    --help | -h) exec "$REAL" "$@" ;;
+    -*) break ;;
+    *) sub=$a si=$i; break ;;
+  esac
+done
+sub_next() { # the word after the subcommand, if it is not an option
+  local w=${args[si + 1]-}
+  [[ $w == -* ]] && w=""
+  printf '%s' "$w"
+}
+needs_sub() { # groups whose subcommand decides: an option before it is refused
+  if ((si < 0)) && ((i < ${#args[@]})); then
+    usage "option '${args[i]}' before the subcommand of 'gh $grp': write gh $grp <subcommand> [options]"
+  fi
+}
+
+# git's credential helper (`!gh auth git-credential`, bin/relay-loop): allowed only with git as an ancestor.
+from_git() {
+  local p=$PPID c k
+  for ((k = 0; k < 4 && p > 1; k++)); do
+    c=$(cat "/proc/$p/comm" 2>/dev/null) || return 1
+    [[ $c == git || $c == git-* ]] && return 0
+    p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null) || return 1
+  done
+  return 1
+}
+
+case $grp in
+  pr)
+    needs_sub
+    [[ $sub == merge ]] && ko "merging a pull request"
+    ;;
+  repo)
+    needs_sub
+    case $sub in
+      delete | edit | rename | archive | unarchive) ko "changing or deleting a repository (gh repo $sub)" ;;
+      deploy-key) [[ $(sub_next) =~ ^(add|delete)$ ]] && ko "a deploy key" ;;
+    esac
+    [[ $sub == deploy-key && -z $(sub_next) && ${args[si + 1]-} == -* ]] && usage "write gh repo deploy-key <subcommand> [options]"
+    ;;
+  ssh-key | gpg-key)
+    needs_sub
+    [[ $sub =~ ^(add|delete)$ ]] && ko "an account key (gh $grp $sub)"
+    ;;
+  alias)
+    needs_sub
+    [[ $sub =~ ^(set|import|delete)$ ]] && ko "a gh alias (gh alias $sub)"
+    ;;
+  extension | extensions | ext)
+    needs_sub
+    [[ $sub =~ ^(install|upgrade|remove|exec)$ ]] && ko "a gh extension (gh $grp $sub)"
+    ;;
+  secret | variable | ruleset | workflow) ko "gh $grp" ;;
+  release)
+    needs_sub
+    [[ $sub =~ ^(delete|delete-asset)$ ]] && ko "deleting a release or its assets"
+    ;;
+  auth)
+    if [[ $sub == git-credential ]] && from_git; then exec "$REAL" "$@"; fi
+    ko "gh auth (tokens and login)"
+    ;;
+  api) ;;
+  agent-task | attestation | browse | cache | codespace | completion | config | copilot | gist | help | issue | label | \
+    org | preview | project | run | search | status | licenses | accessibility | actions | environment | exit-codes | \
+    formatting | mintty | reference) ;;
+  *) ko "'gh $grp' is not a gh command here (an alias or an extension)" ;;
+esac
+[[ $grp == api ]] || exec "$REAL" "$@"
+
+# --- gh api: method, endpoint, fields and body, read from the final arguments ---------------------------------------
+method="" ep="" body=0 texts=() files=()
+take() { # the value of an option: attached (rest of the word) or the next argument
+  if [ -n "$1" ]; then val=$1; else i=$((i + 1)); val=${args[i]-}; fi
+}
+field() { # $1 = f (raw) or F (typed), $2 = key=value
+  body=1
+  texts+=("$2")
+  if [[ $1 == F && ${2#*=} == @* ]]; then files+=("${2#*=@}"); fi
+}
+for ((i = 1; i < ${#args[@]}; i++)); do
+  a=${args[i]} val=""
+  case $a in
+    --method=*) method=${a#--method=} ;;
+    --method) take ""; method=$val ;;
+    --field=*) field F "${a#*=}" ;;
+    --raw-field=*) field f "${a#*=}" ;;
+    --raw-field) take ""; field f "$val" ;;
+    --field) take ""; field F "$val" ;;
+    --input=*) body=1; files+=("${a#--input=}") ;;
+    --input) take ""; body=1; files+=("$val") ;;
+    --header=*) val=${a#--header=}; [[ ${val,,} == x-http-method-override:* ]] && method=${val#*:} ;;
+    --header) take ""; [[ ${val,,} == x-http-method-override:* ]] && method=${val#*:} ;;
+    --jq | --template | --preview | --hostname | --cache) i=$((i + 1)) ;;
+    --*) ;;
+    -?*)
+      # A cluster of short flags: the first that takes a value ends it.
+      rest=${a#-}
+      while [ -n "$rest" ]; do
+        c=${rest:0:1} rest=${rest:1}
+        case $c in
+          X) take "${rest#=}"; method=$val; rest="" ;;
+          f | F) take "${rest#=}"; field "$c" "$val"; rest="" ;;
+          H) take "${rest#=}"; [[ ${val,,} == x-http-method-override:* ]] && method=${val#*:}; rest="" ;;
+          q | t | p) take "${rest#=}"; rest="" ;;
+        esac
+      done
+      ;;
+    *) [ -z "$ep" ] && ep=$a ;;
+  esac
+done
+method=${method// /}
+method=${method^^}
+[ -n "$method" ] || { ((body)) && method=POST || method=GET; }
+ep=${ep#https://api.github.com}
+ep=${ep%%\?*}
+ep=${ep#/}
+ep=${ep,,}
+
+if [[ $ep == graphql ]]; then
+  # A mutation that merges or changes settings, in a field or in a file it names. stdin cannot be checked: refused.
+  text="${texts[*]-}"
+  for f in "${files[@]+"${files[@]}"}"; do
+    [[ $f == - ]] && usage "a GraphQL query from stdin cannot be checked: put it in a file (-F query=@file)"
+    [ -r "$f" ] || usage "cannot read '$f'"
+    text+=$'\n'$(cat -- "$f")
+  done
+  shopt -s nocasematch
+  if [[ $text =~ (mergePullRequest|enablePullRequestAutoMerge|mergeBranch|(update|archive|unarchive)Repository|(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset|DeployKey|(create|update|delete)Environment|Secret|transferRepository) ]]; then
+    ko "a GraphQL mutation (${BASH_REMATCH[1]}) that merges or changes repository settings"
+  fi
+  shopt -u nocasematch
+  exec "$REAL" "$@"
+fi
+
+if [[ $method != GET && $method != HEAD ]]; then
+  R='repos/[^/]+/[^/]+'
+  if [[ $ep =~ ^$R/?$ ]] ||
+    [[ $ep =~ ^$R/(pulls/[^/]+/merge|merges)/?$ ]] ||
+    [[ $ep =~ ^$R/(keys|hooks|collaborators|invitations|rulesets|environments|transfer|dispatches|autolinks|pages|topics|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting|branches/[^/]+/(protection|rename)|actions/(secrets|variables|permissions|workflows|runners|oidc)|dependabot/secrets|codespaces/secrets)(/|$) ]] ||
+    [[ $method == DELETE && $ep =~ ^$R/releases/(assets/)?[0-9]+/?$ ]] ||
+    [[ $ep =~ ^(user|users/[^/]+)/(keys|gpg_keys|ssh_signing_keys)(/|$) ]] ||
+    [[ $ep =~ ^orgs/ ]]; then
+    ko "a write to $ep (merge, repository settings, keys, Actions or organisation)"
+  fi
+fi
+exec "$REAL" "$@"

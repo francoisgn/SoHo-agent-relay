@@ -218,6 +218,10 @@ fi
 if grep -Eq '/usr/local/lib/jsonnet|lib/+jsonnet|(^|[^A-Za-z0-9_.~-])(\./+)?jsonnet/|\./+jsonnet([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real jsonnet binary skips the relay's import check. Run 'jsonnet <file.jsonnet>'"
 fi
+# Same for gh (#47): the real binary skips the wrapper's refusals; only the wrapper (`gh`) runs it.
+if grep -Eq '/usr/local/lib/gh|lib/+gh/|(^|[^A-Za-z0-9_.~-])(\./+)?gh/+gh([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+gh([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
+  deny "the real gh binary skips the relay's refusals. Run 'gh'"
+fi
 # gmailctl (operator's decision B, 2026-12-17): only its writes are confirmed, when written plainly in command position
 # (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper such as sudo/env/xargs/command,
 # or inside `sh -c '…'`): `gmailctl [--config …|--color …] apply|edit|init`, also /usr/local/bin/gmailctl. Reads

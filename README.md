@@ -87,7 +87,7 @@ What that leaves the relay free to do, and where it stops (each line is pinned b
 |---|---|---|---|
 | Host (NAS) | Reads, routine maintenance, other Docker stacks: `compose pull`, `up -d`, `restart`, `logs`, a new stack | `compose down`, `--remove-orphans`, `prune`, volume or image removal, recursive `rm` on a whole shared folder | Anything on `claude-relay` itself (container, image, project, deployed files, its own deploy scripts), mass stop/rm, Docker network removal, power, services, network, SSH access, disks, `rm -r` on a root or a whole volume |
 | UniFi | `unifi get` | Every write, through the wrapper or raw `curl` with the key | Paths outside the integration API |
-| Git and GitHub | Clone, branch, commit, push a branch, `gh pr create`, `gh` reads, including on its own repository (self-update by pull request) | `gh api` writes (method, fields, body, GraphQL mutation) | Push to a protected branch, force-push, `--no-verify`, merge, repository settings, secrets, workflows |
+| Git and GitHub | Clone, branch, commit, push a branch, `gh pr create`, `gh` reads, including on its own repository (self-update by pull request) | `gh api` writes (method, fields, body, GraphQL mutation) | Push to a protected branch, force-push, `--no-verify`, merge, repository settings, keys, secrets, workflows, `gh` aliases and extensions (refused by a `gh` wrapper in the image, from the final arguments) |
 | Secrets | Used as arguments of the command that needs them; `jq` in general | Inline script reading the environment (`os.environ`, `process.env`, `ENVIRON`) | Printing them (`echo`, `printenv`, `jq env`, `gh auth token`), reading the acme.sh account, the Channels token, `~/.ssh`, the secret files |
 | Audit log | Reading it | | Rewriting or deleting it |
 
