@@ -39,8 +39,8 @@
 - 🟢 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS), driven from the Claude mobile app through Remote Control, or from Telegram through Channels.
 - 🟢 Limits sit outside the model: a managed policy the agent cannot edit, guard hooks, and every tool call logged on the host with secrets masked.
 - 🟠 Host SSH and host root are opt-in and widen the perimeter; hooks are guardrails, the container is the real boundary.
-- 🔴 Never publishes a port or mounts the Docker socket; `gh pr merge` and `gh repo edit` are denied, and any GitHub API
-  write (a merge or a settings change through `gh api`) waits for the operator's yes on the phone.
+- 🔴 Never publishes a port or mounts the Docker socket; `gh pr merge` and `gh repo edit` are denied, and
+  a `gh api` call with an explicit write method (`-X` / `--method`) waits for the operator's yes on the phone.
 
 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS). The
 session stays up 24/7 and is driven from the Claude mobile app through Remote Control, or from Telegram through
@@ -92,7 +92,7 @@ the model.
 | Container | Non-root (`uid 1500`), `cap_drop: ALL`, `no-new-privileges`, read-only root filesystem, `/tmp` in tmpfs, memory capped (1 GB), halved CPU weight |
 | Host | **No Docker socket**, no privileged mode, no published port, no NAS share mounted. Only its own volumes: home, workspace, logs, secrets (read-only) |
 | Policy | Managed settings mounted read-only, above anything Claude can write: `deny` for `docker`, `sudo`, `rm -r`, `dd`, power commands, `gh pr merge` and repository settings, reading credentials or `/proc/*/environ`, editing its own settings, hooks or logs. Writes outside the workspace blocked |
-| Approval | Auto mode: Claude Code's classifier judges each action and lets routine work through. `ask` (rules, or `guard-bash` for what rules cannot see) remains for UniFi writes, `gh api` writes, package installs, certificate deployment, DNS zone writes, any `--insecure`, and destructive Docker or file maintenance on the host. The base `CLAUDE.md` requires an announced yes for anything destructive or irreversible. Prompts land on the phone |
+| Approval | Auto mode: Claude Code's classifier judges each action and lets routine work through. `ask` (rules, or `guard-bash` for what rules cannot see) remains for UniFi writes, a `gh api` call with an explicit write method (`-X` / `--method`), package installs, certificate deployment, DNS zone writes, any `--insecure`, and destructive Docker or file maintenance on the host. The base `CLAUDE.md` requires an announced yes for anything destructive or irreversible. Prompts land on the phone |
 | Guards | `guard-bash` (`PreToolUse`) refuses what would cut the branch the relay sits on (host power and services, Docker daemon, its own container and deployment, network, SSH access, storage), recursive `rm` on a root, and commands that would print a secret, even wrapped (`bash -c '…'`, `ssh host '…'`, absolute paths). `guard-git` (Belayline) refuses pushes to protected branches, force-push and `--no-verify`; its configuration is read from the policy mount, not from the repository being worked on |
 | Audit | `log-action` (`PostToolUse`) appends each executed tool call to `actions.jsonl` on the host: secrets masked (Anthropic, GitHub, Telegram, JWT, bearer, private keys, `password=`…), rotated by size (5 files of 5 MB) |
 | Secrets | One per integration, in the Mac's Keychain, pushed through pipes to `600` files outside the repository, exported to the agent as environment variables that `guard-bash` refuses to print |
@@ -105,7 +105,7 @@ What that leaves the relay free to do, and where it stops (each line is pinned b
 |---|---|---|---|
 | Host (NAS) | Reads, routine maintenance, other Docker stacks: `compose pull`, `up -d`, `restart`, `logs`, a new stack | `compose down`, `--remove-orphans`, `prune`, volume or image removal, recursive `rm` on a whole shared folder | Anything on `claude-relay` itself (container, image, project, deployed files, its own deploy scripts), mass stop/rm, Docker network removal, power, services, network, SSH access, disks, `rm -r` on a root or a whole volume |
 | UniFi | `unifi get` | Every write, through the wrapper or raw `curl` with the key | Paths outside the integration API |
-| Git and GitHub | Clone, branch, commit, push a branch, `gh pr create`, `gh` reads, including on its own repository (self-update by pull request) | `gh api` writes (method, fields, body, GraphQL mutation) | Push to a protected branch, force-push, `--no-verify`, merge, repository settings, secrets, workflows |
+| Git and GitHub | Clone, branch, commit, push a branch, `gh pr create`, `gh` reads, including on its own repository (self-update by pull request) | A `gh api` call with an explicit write method (`-X` / `--method`) | Push to a protected branch, force-push, `--no-verify`, merge, repository settings, secrets, workflows |
 | Secrets | Used as arguments of the command that needs them; `jq` in general | Inline script reading the environment (`os.environ`, `process.env`, `ENVIRON`) | Printing them (`echo`, `printenv`, `jq env`, `gh auth token`), reading the acme.sh account, the Channels token, `~/.ssh`, the secret files |
 | Audit log | Reading it | | Rewriting or deleting it |
 
