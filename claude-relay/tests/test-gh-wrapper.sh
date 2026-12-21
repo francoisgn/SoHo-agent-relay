@@ -9,12 +9,15 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then g=$'\e[32m'; r=$'\e[31m'; n=$'\e[0m'
 
 # The stub stands for the real binary; the wrapper copy points to it.
 printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
+mkdir "$tmp/conf"
 chmod +x "$tmp/real-gh"
-sed "s#^REAL=/usr/local/lib/gh/gh\$#REAL=$tmp/real-gh#" "$here/../bin/gh" >"$tmp/gh"
+sed -e "s#^REAL=/usr/local/lib/gh/gh\$#REAL=$tmp/real-gh#" -e "s#^CONF=/usr/local/lib/gh-config\$#CONF=$tmp/conf#" \
+  "$here/../bin/gh" >"$tmp/gh"
 grep -q "^REAL=$tmp/real-gh\$" "$tmp/gh" || { echo "ko   the wrapper has no REAL=/usr/local/lib/gh/gh line"; exit 1; }
 chmod +x "$tmp/gh"
 printf 'mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\n' >"$tmp/mutation.graphql"
 printf 'query { viewer { login } }\n' >"$tmp/query.graphql"
+printf '{"query":"mutation{m\\u0065rgePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}\n' >"$tmp/escaped.json"
 
 fail=0 total=0
 check() { # expected, label, then the arguments
@@ -34,10 +37,40 @@ while IFS=$'\t' read -r expected line; do
   case "$expected" in '' | '#'*) continue ;; esac
   line=${line//MUTATION_FILE/$tmp/mutation.graphql}
   line=${line//QUERY_FILE/$tmp/query.graphql}
+  line=${line//ESCAPED_FILE/$tmp/escaped.json}
   args=()
   eval "args=($line)"
   check "$expected" "$line" "${args[@]}"
 done <"$here/gh-wrapper-cases.txt"
+
+# stdin is read once and checked: a mutation sent on stdin is refused.
+total=$((total + 1))
+if [[ $("$tmp/gh" api graphql -F query=@- <"$tmp/mutation.graphql" 2>&1) != RAN* ]]; then
+  printf '%sok%s   refuse mutation on stdin\n' "$g" "$n"
+else
+  printf '%sko%s   a mutation on stdin must be refused\n' "$r" "$n"
+  fail=$((fail + 1))
+fi
+# gh's configuration is pinned: a caller's GH_CONFIG_DIR (aliases under any group) is not used.
+# shellcheck disable=SC2016 # the stub's own variable
+printf '#!/usr/bin/env bash\necho RAN "$GH_CONFIG_DIR"\n' >"$tmp/real-gh"
+total=$((total + 1))
+if [[ $(GH_CONFIG_DIR=/tmp/elsewhere "$tmp/gh" pr list </dev/null 2>&1) == "RAN $tmp/conf" ]]; then
+  printf '%sok%s   run    gh configuration pinned\n' "$g" "$n"
+else
+  printf '%sko%s   GH_CONFIG_DIR must be the pinned directory\n' "$r" "$n"
+  fail=$((fail + 1))
+fi
+# A file is read once: what the check saw is what gh gets.
+printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
+total=$((total + 1))
+out=$("$tmp/gh" api graphql -F query=@"$tmp/query.graphql" </dev/null 2>&1)
+if [[ $out == RAN* && $out != *@* && $out == *viewer* ]]; then
+  printf '%sok%s   run    file content passed, not the path\n' "$g" "$n"
+else
+  printf '%sko%s   the wrapper must pass the content it checked: %s\n' "$r" "$n" "$out"
+  fail=$((fail + 1))
+fi
 
 # git's credential helper (`!gh auth git-credential`) runs the wrapper with git as an ancestor: allowed there only.
 # The wrapper reads /proc (the relay's Linux container); on a Mac this case is skipped.

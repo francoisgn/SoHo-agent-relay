@@ -8,6 +8,11 @@ run	pr view 3 --json title
 run	pr create --draft --title "relay: one case" --body "why"
 run	pr comment 3 --body ok
 run	pr --help
+run	--help
+run	version
+run	api graphql -f query='query { viewer { secretScanning: login } }'
+run	api repos/example/repo/issues/3/comments -f body='rotate the secret and the DeployKey'
+run	api graphql -f query='query($o: String!) { repositoryOwner(login: $o) { login } }' -F o=x -F note=mergePullRequest
 refuse	-R example/repo pr list
 run	issue create --title x --body y
 run	repo view example/repo
@@ -97,6 +102,27 @@ refuse	api graphql -f query='mutation { updateRepository(input:{repositoryId:"x"
 refuse	api graphql -f query='mutation { a: deleteBranchProtectionRule(input:{branchProtectionRuleId:"x"}) { clientMutationId } }'
 refuse	api graphql -F query=@MUTATION_FILE
 refuse	api graphql --input MUTATION_FILE
-refuse	api graphql -F query=@-
+run	api graphql -F query=@-
 refuse	api graphql --input -
 run	api graphql -F query=@QUERY_FILE
+# Review round 1 of #48: help flags decide nothing; a header never lowers the method; endpoints are canonical.
+refuse	pr --help merge 3 --help=false
+refuse	--help pr merge 3 --help=false
+refuse	auth --help token --help=false
+refuse	pr merge --help=false 3
+refuse	api -X PUT repos/example/repo/pulls/3/merge -H 'X-HTTP-Method-Override: GET'
+refuse	api -X PUT repositories/123/pulls/3/merge
+refuse	api -X PATCH repositories/123 -f visibility=public
+refuse	api -X PUT repos/example/repo/pulls/3/merge#
+refuse	api graphql# -f query='mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+refuse	api -X PUT HTTPS://api.github.com/repos/example/repo/pulls/3/merge
+refuse	api -X PUT https://api.github.com:443/repos/example/repo/pulls/3/merge
+refuse	api -X PUT //repos/example/repo/pulls/3/merge
+refuse	api -X PUT repos/example/repo/./pulls/3/merge
+refuse	api -X PUT repos/example/repo/pulls/3/%6derge
+refuse	api -X PUT repos/example/repo/pulls/3/x/../merge
+refuse	api graphql/ -f query='mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+refuse	api -X PUT https://evil.example/repos/example/repo/pulls/3/merge
+refuse	api graphql --input ESCAPED_FILE
+refuse	api graphql -f query='mutation { enqueuePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+refuse	repo deploy-key -R example/repo add k.pub
