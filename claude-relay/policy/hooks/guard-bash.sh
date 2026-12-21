@@ -172,17 +172,35 @@ if grep -Eq "${B}curl${E}" <<<"$cmd" && grep -Eq "UNIFI_API_KEY|api\.gandi\.net"
   && grep -Eiq "[[:space:]](-[a-zA-Z]*X[[:space:]]*|--request[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-d|--data[a-z-]*|--json|-T|--upload-file|-F|--form)([[:space:]=]|\$)" <<<"$cmd"; then
   ask "write with raw curl to the UniFi console or to the Gandi API (DNS zone)"
 fi
-# gh api: reads are free; a write (method, fields, body, GraphQL mutation) is confirmed.
-if grep -Eq "${B}gh[[:space:]]+api${E}" <<<"$cmd"; then
-  if grep -Eq "gh[[:space:]]+api[[:space:]]+([^;&|]*[[:space:]])?graphql${E}" <<<"$cmd"; then
-    grep -Eq "mutation" <<<"$cmd" && ask "GitHub GraphQL mutation"
-  elif grep -Eiq "[[:space:]](-X[[:space:]]*|--method[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|\$)" <<<"$cmd"; then
-    ask "GitHub API write (gh api with a method, fields or a body)"
+# gh: options may sit between `gh`, the command group and the subcommand (`gh pr -R o/r merge 3`).
+GO='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*'
+# gh api: reads are free; a write is confirmed. A write is any method that is not a literal GET, however it is spelled
+# (`-X PUT`, `-XPUT`, `-iX PUT`, `-X=PUT`, `--method=put`, `-X "$M"`), or fields or a body (`-f`, `-F`, `--input`,
+# also clustered or attached). GraphQL is free only as a plain inline query (`gh api graphql -f query='query …'`,
+# literal values, no `@file`, no substitution, no `mutation`), recognised by its endpoint, never by the word alone.
+if grep -Eq "${B}gh${GO}[[:space:]]+api${E}" <<<"$cmd"; then
+  grep -Eq "mutation" <<<"$cmd" && ask "GitHub GraphQL mutation"
+  while IFS= read -r m; do
+    v=$(sed -E 's/^[[:space:]]*(-[a-zA-Z]*X|--method)[[:space:]=]*//' <<<"$m")
+    if ! [[ $v =~ ^[\"\']?[Gg][Ee][Tt][\"\']?$ ]]; then
+      ask "GitHub API write (gh api with a method other than GET)"
+      break
+    fi
+  done < <(grep -oE "[[:space:]](-[a-zA-Z]*X|--method)([[:space:]]*=[[:space:]]*|[[:space:]]+)?[^[:space:];&|)]*" <<<"$cmd")
+  # Plain GraphQL reads are taken out before the field check: their `-f query=…` is not a write.
+  V="('[^']*'|\"[^\"\$\`]*\"|[^-[:space:]@\$\`'\";&|()<>][^[:space:]\$\`'\";&|()<>]*)"
+  GQ="gh[[:space:]]+api[[:space:]]+graphql([[:space:]]+((-f|-F|--field|--raw-field)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=${V}|(-q|--jq|-t|--template)[[:space:]]+${V}|--paginate|--slurp|--silent))*[[:space:]]*(\$|[;&|)])"
+  rest=$(sed -E "s#${GQ}#gql-read;#g" <<<"$cmd") || rest=$cmd # sed failing: every field is a write
+  if grep -Eq "[[:space:]](-[a-zA-Z]*[fF]|--field|--raw-field|--input)" <<<"$rest"; then
+    ask "GitHub API write (gh api with fields or a body)"
+  elif grep -Eq "gh${GO}[[:space:]]+api[[:space:]]([^;&|]*[[:space:]])?graphql${E}" <<<"$rest"; then
+    ask "GitHub GraphQL call outside a plain inline query"
   fi
 fi
-# Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'` or `command gh …`.
-if grep -Eq "${B}gh[[:space:]]+(pr[[:space:]]+merge|repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
-  deny "merging, repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
+# Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'`, `command gh …` or an
+# option before the subcommand. Deploy keys, account keys and aliases are credentials or spellings outside the policy.
+if grep -Eq "${B}gh${GO}[[:space:]]+(pr${GO}[[:space:]]+merge|repo${GO}[[:space:]]+(delete|edit|rename|archive|deploy-key${GO}[[:space:]]+(add|delete))|(ssh-key|gpg-key)${GO}[[:space:]]+(add|delete)|alias${GO}[[:space:]]+(set|import)|secret|variable|ruleset|workflow|release${GO}[[:space:]]+delete)${E}" <<<"$cmd"; then
+  deny "merging, repository settings, deploy and account keys, gh aliases, secrets, variables, rulesets, workflows and release deletion stay with the operator"
 fi
 # SSH keys and client config (managed rules deny Read/Edit of ~/.ssh, but not `cat`, `grep -r` or a `..` path).
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then

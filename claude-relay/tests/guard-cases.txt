@@ -181,6 +181,44 @@ ask	gh api repos/example/repo/issues/3 -X PATCH -f state=closed
 ask	gh api --method DELETE repos/example/repo/git/refs/heads/x
 ask	gh api repos/example/repo/dispatches --input payload.json
 ask	gh api graphql -f query='mutation { closeIssue(input:{issueId:"x"}) { clientMutationId } }'
+# GraphQL is free only as a plain inline query; a query from a file, stdin or a substitution is confirmed.
+allow	gh api graphql -f query='query($o: String!) { repositoryOwner(login: $o) { login } }' -F o=example
+allow	gh api graphql --paginate -f query='query { viewer { login } }' --jq '.data.viewer.login'
+allow	gh api graphql -f query='query { viewer { login } }' && gh pr list
+ask	gh api graphql -F query=@mutation.graphql
+ask	gh api graphql --input query.json
+ask	gh api graphql -f query="$(cat q.graphql)"
+ask	gh api graphql -f query='query { viewer { login } }' && gh api repos/example/repo/issues -f title=x
+# The word graphql elsewhere on the line does not make a REST write a GraphQL read.
+ask	gh api repos/example/repo/issues -f title=x -f note=graphql
+ask	gh api repos/example/repo/pulls/3/merge -X PUT -f c=graphql
+ask	gh api repos/example/repo/pulls/3/merge -X PUT --jq .graphql
+# Any method other than a literal GET, however it is spelled.
+ask	gh api -iX PUT repos/example/repo/pulls/3/merge
+ask	gh api repos/example/repo/pulls/3/merge -X=PUT
+ask	gh api repos/example/repo/pulls/3/merge -XPUT
+ask	gh api repos/example/repo/pulls/3/merge --method=put
+ask	M=PUT; gh api -X $M repos/example/repo/pulls/3/merge
+ask	gh api -X "$M" repos/example/repo/pulls/3/merge
+allow	gh api -X get repos/example/repo/issues
+allow	gh api --method=GET repos/example/repo/issues
+allow	gh api -iX GET repos/example/repo/issues
+ask	gh api repos/example/repo/issues -ftitle=x
+# Options between gh, the command group and the subcommand do not escape the refusals.
+deny	gh pr -R example/repo merge 3
+deny	gh pr --repo example/repo merge 3 --squash
+deny	gh repo -R example/repo edit --visibility public
+allow	gh pr list --search merge
+allow	gh pr -R example/repo view 3
+# Credentials and aliases outside the policy: deploy keys, account keys, gh aliases.
+deny	gh repo deploy-key add key.pub --allow-write
+deny	gh repo deploy-key delete 123
+deny	gh ssh-key add key.pub
+deny	gh gpg-key add key.asc
+deny	gh alias set m 'pr merge'
+deny	gh alias import aliases.yml
+allow	gh repo deploy-key list
+allow	gh alias list
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions
