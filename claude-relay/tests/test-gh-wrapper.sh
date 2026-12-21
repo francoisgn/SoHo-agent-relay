@@ -17,6 +17,7 @@ grep -q "^REAL=$tmp/real-gh\$" "$tmp/gh" || { echo "ko   the wrapper has no REAL
 chmod +x "$tmp/gh"
 printf 'mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\n' >"$tmp/mutation.graphql"
 printf 'query { viewer { login } }\n' >"$tmp/query.graphql"
+printf '{"query":"mutation{mergePullRequest}","query":"query{__typename}"}\n' >"$tmp/duplicate.json"
 printf '[{"query":"mutation{mergePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}]\n' >"$tmp/array.json"
 printf '{"query":"mutation{m\\u0065rgePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}\n' >"$tmp/escaped.json"
 
@@ -40,6 +41,7 @@ while IFS=$'\t' read -r expected line; do
   line=${line//QUERY_FILE/$tmp/query.graphql}
   line=${line//ESCAPED_FILE/$tmp/escaped.json}
   line=${line//ARRAY_FILE/$tmp/array.json}
+  line=${line//DUPLICATE_FILE/$tmp/duplicate.json}
   args=()
   eval "args=($line)"
   check "$expected" "$line" "${args[@]}"
@@ -51,6 +53,15 @@ if [[ $("$tmp/gh" api graphql -F query=@- <"$tmp/mutation.graphql" 2>&1) != RAN*
   printf '%sok%s   refuse mutation on stdin\n' "$g" "$n"
 else
   printf '%sko%s   a mutation on stdin must be refused\n' "$r" "$n"
+  fail=$((fail + 1))
+fi
+# gh fills its placeholders in a typed field: the query always goes to gh as a raw field.
+total=$((total + 1))
+out=$("$tmp/gh" api graphql -F 'query=mutation{ :repo(input:{a:1}){b} }' </dev/null 2>&1)
+if [[ $out == *"--raw-field query="* && $out != *" -F "* ]]; then
+  printf '%sok%s   run    typed query passed as a raw field\n' "$g" "$n"
+else
+  printf '%sko%s   a typed query must reach gh as a raw field: %s\n' "$r" "$n" "$out"
   fail=$((fail + 1))
 fi
 # gh's configuration is pinned: a caller's GH_CONFIG_DIR (aliases under any group) is not used.

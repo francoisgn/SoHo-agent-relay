@@ -89,7 +89,10 @@ case $grp in
     needs_sub
     case $sub in
       delete | edit | rename | archive | unarchive) ko "changing or deleting a repository (gh repo $sub)" ;;
-      autolink) [[ $(sub_next) =~ ^(create|delete)$ ]] && ko "a repository autolink" ;;
+      autolink)
+        [[ ${args[si + 1]-} == -* ]] && usage "write gh repo autolink <subcommand> [options]"
+        [[ $(sub_next) =~ ^(create|delete)$ ]] && ko "a repository autolink"
+        ;;
       deploy-key)
         [[ ${args[si + 1]-} == -* ]] && usage "write gh repo deploy-key <subcommand> [options]"
         [[ $(sub_next) =~ ^(add|delete)$ ]] && ko "a deploy key"
@@ -145,6 +148,9 @@ field() { # $1 = f (raw) or F (typed), $2 = key=value; pushes the field to out
   body=1
   if [[ $1 == F && $v == @* ]]; then
     v=$(readfile "${v#@}")
+    out+=(--raw-field "$k=$v")
+  elif [[ $k == query ]]; then
+    # gh fills {owner} {repo} {branch} (and :owner…) inside a typed field: the checked query must reach gh as written.
     out+=(--raw-field "$k=$v")
   else
     out+=("-$1" "$2")
@@ -232,17 +238,17 @@ p=${p,,}
 # GraphQL takes no query string (the check reads the body only).
 [[ ${p%%\?*} =~ ^graphql/?$ && $p == *\?* ]] && ko "a GraphQL request with a query string"
 p=${p%%\?*}
+# A placeholder as the first segment could become any endpoint, graphql included, whatever the method.
+[[ ${p%%/*} =~ [{}:] ]] && ko "a placeholder as the endpoint ('$ep')"
 if ((write)); then
-  # A plain path: gh substitutes {owner} {repo} {branch} and :owner :repo :branch from values the relay controls, so
-  # they are accepted only as the owner and repository of repos/<owner>/<repo>/…
+  # A plain path: gh substitutes {owner} {repo} {branch} and :owner :repo :branch from values the relay controls
+  # (GH_REPO, the git remote, the branch), which can reshape the path it sends: no placeholder in a write.
   IFS=/ read -r -a seg <<<"$p"
   [[ $p == */ || ${#seg[@]} -eq 0 ]] && ko "a write to a non-canonical endpoint ('$ep': write the plain path)"
   for ((k = 0; k < ${#seg[@]}; k++)); do
     w=${seg[k]}
-    if ((k == 1)) && [[ ${seg[0]} == repos && $w =~ ^(\{owner\}|:owner)$ ]]; then continue; fi
-    if ((k == 2)) && [[ ${seg[0]} == repos && $w =~ ^(\{repo\}|:repo)$ ]]; then continue; fi
     if [[ ! $w =~ ^[a-z0-9._-]+$ || $w == . || $w == .. ]]; then
-      ko "a write to a non-canonical endpoint ('$ep': write the plain path; placeholders only as repos/{owner}/{repo})"
+      ko "a write to a non-canonical endpoint ('$ep': write the plain path, owner and repository by name)"
     fi
   done
 fi
@@ -261,10 +267,15 @@ if [[ $p == graphql ]]; then
   # query is a string. Unreadable: refused.
   if [ -n "$input" ]; then
     query+=$'\n'$(python3 -I -c 'import json,sys
-d=json.load(open(sys.argv[1]))
+def pairs(kv):
+    keys=[k for k, _ in kv]
+    if len(keys) != len(set(keys)):
+        sys.exit(1)
+    return dict(kv)
+d=json.load(open(sys.argv[1]), object_pairs_hook=pairs)
 if not isinstance(d, dict) or not isinstance(d.get("query"), str):
     sys.exit(1)
-print(d["query"])' "$input" 2>/dev/null) || ko "a GraphQL body that is not a JSON object with a query"
+print(d["query"])' "$input" 2>/dev/null) || ko "a GraphQL body that is not a JSON object with one query"
   fi
   hit=$(python3 -I -c 'import re,sys
 q=sys.stdin.read()

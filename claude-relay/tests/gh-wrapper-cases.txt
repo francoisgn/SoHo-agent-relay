@@ -132,8 +132,8 @@ refuse	api -X PUT repos/example/repo/pulls/3/:repo
 refuse	api -X PUT repos/example/repo/pulls/3/{branch}
 refuse	api {owner} -f query='mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
 refuse	api :owner/x -X POST
-run	api -X POST repos/{owner}/{repo}/issues -f title=x
-run	api -X POST repos/:owner/:repo/issues/3/comments -f body=ok
+refuse	api -X POST repos/{owner}/{repo}/issues -f title=x
+refuse	api -X POST repos/:owner/:repo/issues/3/comments -f body=ok
 run	api repos/{owner}/{repo}/pulls/{branch}
 refuse	api graphql -f query=$'mutation{ #"\r mergePullRequest(input:{pullRequestId:"x"}){clientMutationId} #"\r }'
 refuse	api graphql -f query='query($a:String=""" \""" """){__typename} mutation M{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}} query Z($b:String="""z"""){__typename}'
@@ -144,3 +144,8 @@ refuse	api -X PATCH organizations/1 -f name=x
 refuse	repo autolink create x y
 refuse	api -X PUT --hostname ghe.example repos/example/repo/pulls/3/merge
 run	repo autolink list
+# Review round 3 of #48 (operator's fourth round): no placeholder in a write, options before autolink's subcommand.
+run	api -X POST repos/example/repo/issues -f title=x
+refuse	repo autolink -R example/repo create x y
+refuse	api graphql --input DUPLICATE_FILE
+refuse	api -X GET {owner} -f query=x
