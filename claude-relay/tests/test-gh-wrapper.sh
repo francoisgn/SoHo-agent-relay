@@ -17,6 +17,7 @@ grep -q "^REAL=$tmp/real-gh\$" "$tmp/gh" || { echo "ko   the wrapper has no REAL
 chmod +x "$tmp/gh"
 printf 'mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\n' >"$tmp/mutation.graphql"
 printf 'query { viewer { login } }\n' >"$tmp/query.graphql"
+printf '[{"query":"mutation{mergePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}]\n' >"$tmp/array.json"
 printf '{"query":"mutation{m\\u0065rgePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}\n' >"$tmp/escaped.json"
 
 fail=0 total=0
@@ -38,6 +39,7 @@ while IFS=$'\t' read -r expected line; do
   line=${line//MUTATION_FILE/$tmp/mutation.graphql}
   line=${line//QUERY_FILE/$tmp/query.graphql}
   line=${line//ESCAPED_FILE/$tmp/escaped.json}
+  line=${line//ARRAY_FILE/$tmp/array.json}
   args=()
   eval "args=($line)"
   check "$expected" "$line" "${args[@]}"

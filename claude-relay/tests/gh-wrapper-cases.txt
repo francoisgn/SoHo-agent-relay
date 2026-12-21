@@ -126,3 +126,21 @@ refuse	api -X PUT https://evil.example/repos/example/repo/pulls/3/merge
 refuse	api graphql --input ESCAPED_FILE
 refuse	api graphql -f query='mutation { enqueuePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
 refuse	repo deploy-key -R example/repo add k.pub
+# Review round 2 of #48: gh's path placeholders, the whole GraphQL text, query strings, body shapes.
+refuse	api -X PUT repos/example/repo/pulls/3/{repo}
+refuse	api -X PUT repos/example/repo/pulls/3/:repo
+refuse	api -X PUT repos/example/repo/pulls/3/{branch}
+refuse	api {owner} -f query='mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+refuse	api :owner/x -X POST
+run	api -X POST repos/{owner}/{repo}/issues -f title=x
+run	api -X POST repos/:owner/:repo/issues/3/comments -f body=ok
+run	api repos/{owner}/{repo}/pulls/{branch}
+refuse	api graphql -f query=$'mutation{ #"\r mergePullRequest(input:{pullRequestId:"x"}){clientMutationId} #"\r }'
+refuse	api graphql -f query='query($a:String=""" \""" """){__typename} mutation M{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}} query Z($b:String="""z"""){__typename}'
+refuse	api graphql -f query='mutation { addComment(input:{subjectId:"x", body:"mergePullRequest"}) { clientMutationId } }'
+refuse	api -X POST 'graphql?query=mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'
+refuse	api graphql --input ARRAY_FILE
+refuse	api -X PATCH organizations/1 -f name=x
+refuse	repo autolink create x y
+refuse	api -X PUT --hostname ghe.example repos/example/repo/pulls/3/merge
+run	repo autolink list

@@ -7,7 +7,7 @@
 # command (an alias or an extension); an option before the subcommand other than -R/--repo; a help flag with a value.
 # gh api: the same targets through REST (merge, repository settings, keys, hooks, collaborators, branch protection,
 # rulesets, Actions, dispatch, environments, transfer, release deletion, organisations; a write must name a canonical
-# api.github.com path) and GraphQL mutations that merge or change settings (the query's own field names, also from a
+# api.github.com path) and GraphQL mutations that merge or change settings (their names anywhere in the query, also from a
 # file or stdin, which the wrapper reads once and hands to gh as content). Other gh api writes stay with guard-bash's
 # confirmation.
 # gh's configuration is pinned to a root-owned read-only directory: no alias from a file the relay writes.
@@ -89,6 +89,7 @@ case $grp in
     needs_sub
     case $sub in
       delete | edit | rename | archive | unarchive) ko "changing or deleting a repository (gh repo $sub)" ;;
+      autolink) [[ $(sub_next) =~ ^(create|delete)$ ]] && ko "a repository autolink" ;;
       deploy-key)
         [[ ${args[si + 1]-} == -* ]] && usage "write gh repo deploy-key <subcommand> [options]"
         [[ $(sub_next) =~ ^(add|delete)$ ]] && ko "a deploy key"
@@ -174,7 +175,12 @@ for ((i = 1; i < ${#args[@]}; i++)); do
       ;;
     --header=*) header "${a#--header=}" ;;
     --header) take ""; header "$val" ;;
-    --jq | --template | --preview | --hostname | --cache) take ""; out+=("$a" "$val") ;;
+    --hostname=* | --hostname)
+      if [[ $a == --hostname=* ]]; then val=${a#--hostname=}; else take ""; fi
+      [[ ${val,,} == github.com ]] || ko "gh api to another host"
+      out+=(--hostname "$val")
+      ;;
+    --jq | --template | --preview | --cache) take ""; out+=("$a" "$val") ;;
     --*) out+=("$a") ;;
     -?*)
       # A cluster of short flags: the first that takes a value ends it (value attached or next word).
@@ -221,15 +227,26 @@ if [[ $p =~ ^[a-z][a-z0-9+.-]*: ]]; then
   p=${p#*/}
 fi
 shopt -u nocasematch
-p=${p%%\?*}
 p=${p#/}
 p=${p,,}
+# GraphQL takes no query string (the check reads the body only).
+[[ ${p%%\?*} =~ ^graphql/?$ && $p == *\?* ]] && ko "a GraphQL request with a query string"
+p=${p%%\?*}
 if ((write)); then
-  if [[ ! $p =~ ^[a-z0-9._{}:-]+(/[a-z0-9._{}:-]+)*$ || $p =~ (^|/)\.\.?(/|$) ]]; then
-    ko "a write to a non-canonical endpoint ('$ep': write the plain path)"
-  fi
+  # A plain path: gh substitutes {owner} {repo} {branch} and :owner :repo :branch from values the relay controls, so
+  # they are accepted only as the owner and repository of repos/<owner>/<repo>/…
+  IFS=/ read -r -a seg <<<"$p"
+  [[ $p == */ || ${#seg[@]} -eq 0 ]] && ko "a write to a non-canonical endpoint ('$ep': write the plain path)"
+  for ((k = 0; k < ${#seg[@]}; k++)); do
+    w=${seg[k]}
+    if ((k == 1)) && [[ ${seg[0]} == repos && $w =~ ^(\{owner\}|:owner)$ ]]; then continue; fi
+    if ((k == 2)) && [[ ${seg[0]} == repos && $w =~ ^(\{repo\}|:repo)$ ]]; then continue; fi
+    if [[ ! $w =~ ^[a-z0-9._-]+$ || $w == . || $w == .. ]]; then
+      ko "a write to a non-canonical endpoint ('$ep': write the plain path; placeholders only as repos/{owner}/{repo})"
+    fi
+  done
 fi
-p=$(sed -E 's#^repositories/[0-9]+#repos/id/id#' <<<"$p")
+p=$(sed -E -e 's#^repositories/[0-9]+#repos/id/id#' -e 's#^organizations/[0-9]+#orgs/id#' <<<"$p")
 
 run() { # the checked argv; temporary files are removed afterwards
   set +e
@@ -239,18 +256,18 @@ run() { # the checked argv; temporary files are removed afterwards
 }
 
 if [[ $p == graphql ]]; then
-  # The query's own field names, outside strings and comments; a JSON body is decoded first. Unreadable: refused.
+  # The blocked field names anywhere in the query text (no attempt to tell strings or comments apart: GraphQL's lexer
+  # has corner cases); text such as a comment body goes in a variable (-f body=…). A JSON body must be an object whose
+  # query is a string. Unreadable: refused.
   if [ -n "$input" ]; then
     query+=$'\n'$(python3 -I -c 'import json,sys
 d=json.load(open(sys.argv[1]))
-q=d.get("query", "") if isinstance(d, dict) else ""
-print(q if isinstance(q, str) else "")' "$input" 2>/dev/null) || ko "a GraphQL body that is not JSON"
+if not isinstance(d, dict) or not isinstance(d.get("query"), str):
+    sys.exit(1)
+print(d["query"])' "$input" 2>/dev/null) || ko "a GraphQL body that is not a JSON object with a query"
   fi
   hit=$(python3 -I -c 'import re,sys
 q=sys.stdin.read()
-q=re.sub(r"\"\"\"[\s\S]*?\"\"\"", " ", q)
-q=re.sub(r"\"(\\.|[^\"\\\n])*\"", " ", q)
-q=re.sub(r"#[^\n]*", " ", q)
 blocked={"mergePullRequest","enablePullRequestAutoMerge","enqueuePullRequest","mergeBranch","updateRepository",
  "archiveRepository","unarchiveRepository","createBranchProtectionRule","updateBranchProtectionRule",
  "deleteBranchProtectionRule","createRepositoryRuleset","updateRepositoryRuleset","deleteRepositoryRuleset",
@@ -259,7 +276,7 @@ blocked={"mergePullRequest","enablePullRequestAutoMerge","enqueuePullRequest","m
 for t in re.findall(r"[_A-Za-z][_0-9A-Za-z]*", q):
     if t in blocked:
         print(t); break' <<<"$query") || ko "a GraphQL query the wrapper cannot read"
-  [ -z "$hit" ] || ko "a GraphQL mutation ($hit) that merges or changes repository settings"
+  [ -z "$hit" ] || ko "a GraphQL query naming $hit (merge or repository settings; text belongs in a variable, -f body=…)"
   run
 fi
 
