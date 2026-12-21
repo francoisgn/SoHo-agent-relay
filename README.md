@@ -39,7 +39,8 @@
 - 🟢 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS), driven from the Claude mobile app through Remote Control, or from Telegram through Channels.
 - 🟢 Limits sit outside the model: a managed policy the agent cannot edit, guard hooks, and every tool call logged on the host with secrets masked.
 - 🟠 Host SSH and host root are opt-in and widen the perimeter; hooks are guardrails, the container is the real boundary.
-- 🔴 Never opens a port, mounts the Docker socket, merges a pull request or changes repository settings.
+- 🔴 Never publishes a port or mounts the Docker socket; `gh pr merge` and `gh repo edit` are denied, and any GitHub API
+  write (a merge or a settings change through `gh api`) waits for the operator's yes on the phone.
 
 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS). The
 session stays up 24/7 and is driven from the Claude mobile app through Remote Control, or from Telegram through
@@ -294,8 +295,8 @@ Coding agents working on this repository follow [`CLAUDE.md`](CLAUDE.md) / [`AGE
 
 ## Contributing
 
-Humans and coding agents follow the same path: an issue first, a branch from `main`, `scripts/local-check.sh`, a draft
-pull request. Details in [CONTRIBUTING.md](CONTRIBUTING.md); agent rules in [`CLAUDE.md`](CLAUDE.md) and
+Humans and coding agents follow the same path: an issue first for anything beyond a small fix, a branch from `main`,
+`scripts/local-check.sh`, a draft pull request. Details in [CONTRIBUTING.md](CONTRIBUTING.md); agent rules in [`CLAUDE.md`](CLAUDE.md) and
 [`AGENTS.md`](AGENTS.md); report a flaw privately: [SECURITY.md](SECURITY.md).
 
 ## License
