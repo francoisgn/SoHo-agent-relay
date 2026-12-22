@@ -448,3 +448,9 @@ deny	cd /usr/local/lib/jsonnet; ./jsonnet -e '{}'
 deny	cd /usr/local/lib; jsonnet/jsonnet x.jsonnet
 allow	jsonnet ~/.gmailctl/gmailctl.libsonnet
 allow	ls ~/.gmailctl/config.jsonnet
+# The real gh binary (#47): only the wrapper runs it.
+deny	/usr/local/lib/gh/gh pr merge 3
+deny	cd /usr/local/lib/gh && ./gh pr merge 3
+deny	cd /usr/local/lib && gh/gh api -X PUT repos/example/repo/pulls/3/merge
+allow	gh pr list
+allow	cat .github/workflows/ci.yml
