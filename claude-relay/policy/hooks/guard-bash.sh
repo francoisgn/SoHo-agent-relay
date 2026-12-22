@@ -174,8 +174,14 @@ if grep -Eq "${B}curl${E}" <<<"$cmd" && grep -Eq "UNIFI_API_KEY|api\.gandi\.net"
 fi
 # gh api: reads are free; a write (method, fields, body, GraphQL mutation) is confirmed.
 if grep -Eq "${B}gh[[:space:]]+api${E}" <<<"$cmd"; then
-  if grep -Eq "gh[[:space:]]+api[[:space:]]+([^;&|]*[[:space:]])?graphql${E}" <<<"$cmd"; then
+  if grep -Eiq "gh[[:space:]]+api[[:space:]]+([^;&|]*[[:space:]])?graphql${E}" <<<"$cmd"; then
     grep -Eq "mutation" <<<"$cmd" && ask "GitHub GraphQL mutation"
+    # A read is free only when its query is written inline (#50): a query from a file, stdin, a substitution, a
+    # variable or a JSON body can hold a mutation the text above cannot see.
+    if grep -Eq "[[:space:]](--input)([[:space:]=]|\$)|query=@|\\\$\(|\`" <<<"$cmd" \
+      || ! grep -Eq "query=[\"']?[[:space:]]*(query([^[:alnum:]_]|\$)|\{)" <<<"$cmd"; then
+      ask "GitHub GraphQL call whose query is not written inline (file, stdin, substitution, variable or body)"
+    fi
   elif grep -Eiq "[[:space:]](-X[[:space:]]*|--method[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|\$)" <<<"$cmd"; then
     ask "GitHub API write (gh api with a method, fields or a body)"
   fi

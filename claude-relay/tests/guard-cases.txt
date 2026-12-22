@@ -181,6 +181,17 @@ ask	gh api repos/example/repo/issues/3 -X PATCH -f state=closed
 ask	gh api --method DELETE repos/example/repo/git/refs/heads/x
 ask	gh api repos/example/repo/dispatches --input payload.json
 ask	gh api graphql -f query='mutation { closeIssue(input:{issueId:"x"}) { clientMutationId } }'
+# #50: a GraphQL query not written inline can be a mutation (file, substitution, variable, stdin, JSON body).
+ask	gh api graphql -F query=@/workspace/q.graphql
+ask	gh api graphql -F query=@-
+ask	gh api graphql -f query="$(cat /workspace/q.graphql)"
+ask	gh api graphql -f query="$Q"
+ask	gh api graphql -f query=`cat /workspace/q.graphql`
+ask	gh api graphql --input /workspace/b.json
+ask	gh api GRAPHQL -F query=@/workspace/q.graphql
+allow	gh api graphql -f query='{ viewer { login } }'
+allow	gh api graphql -f 'query=query { viewer { login } }'
+allow	gh api graphql -f query='query($n:Int!){ repository(owner:"o",name:"r"){ issue(number:$n){ title } } }' -F n=3
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions
