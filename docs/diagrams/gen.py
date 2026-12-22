@@ -2,7 +2,8 @@
 """Build the three relay diagrams as .excalidraw files (light + dark).
 
 Usage: python3 gen.py OUTDIR
-Writes architecture, flow and composition, each as NAME.excalidraw and
+Writes overview, functional (an action's path) and architecture (what the
+relay is made of), each as NAME.excalidraw and
 NAME-dark.excalidraw. Layout as code: fixed coordinates, fixed seeds, so a
 second run gives the same files.
 """
@@ -200,7 +201,7 @@ def architecture(dark):
     targets = (
         ("NAS host over SSH\nas docker-host", False),
         ("UniFi Network API\nbin/unifi, writes ask first", False),
-        ("GitHub with gh\nbranches + PRs only", False),
+        ("GitHub with gh\ncode changes by PR", False),
         ("NAS certificate\nrelay-acme: ACME → DSM", False),
         ("planned: DSM API,\nHue bridge", True),
     )
@@ -215,7 +216,7 @@ def architecture(dark):
 def flow(dark):
     """The path of one action through the guardrails."""
     s = Scene(dark)
-    s.text(40, 20, "The path of one action", size=30)
+    s.text(40, 20, "claude-relay: how one action is decided", size=30)
     c1, c2, c3, c4, w = 40, 370, 700, 1040, 270
 
     phone = s.box(c1, 100, w, 100, "Phone\nrequest in the Claude app", fill="blue", ellipse=True, size=18)
@@ -266,7 +267,7 @@ def flow(dark):
 def composition(dark):
     """What the relay is made of and where each piece comes from."""
     s = Scene(dark)
-    s.text(40, 20, "What it is made of, and where each piece lives", size=30)
+    s.text(40, 20, "claude-relay: what it is made of, and where each piece lives", size=30)
 
     repo = s.frame(40, 80, 390, 720, "Public repo: claude-relay/")
     dockerfile = "Dockerfile\nbase image pinned by digest,\nClaude Code pinned, tools"
@@ -383,7 +384,7 @@ def composition(dark):
 
 def main():
     out = sys.argv[1]
-    for name, fn in (("architecture", architecture), ("flow", flow), ("composition", composition)):
+    for name, fn in (("overview", architecture), ("functional", flow), ("architecture", composition)):
         for dark, suffix in ((False, ""), (True, "-dark")):
             with open(f"{out}/{name}{suffix}.excalidraw", "w") as f:
                 json.dump(fn(dark), f, indent=1)

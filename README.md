@@ -4,11 +4,20 @@
 
 <h1 align="center">SoHo-agent-relay</h1>
 
-<p align="center"><b>Always-on Claude Code relay</b> on a home NAS, driven from your phone, with guardrails outside the model</p>
+<p align="center">
+  <strong>Always-on Claude Code relay on a home NAS, driven from your phone, with guardrails outside the model.</strong><br>
+  <sub>hardened container · Remote Control from the phone · managed policy and guard hooks · audit log · code changes on GitHub by pull request only</sub>
+</p>
 
 <p align="center">
-  <a href="https://github.com/francoisgn/SoHo-agent-relay/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/francoisgn/SoHo-agent-relay/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
+</p>
+
+<p align="center"><sub>English &nbsp;|&nbsp; license <a href="LICENSE">MIT</a></sub></p>
+
+<p align="center">
+  <a href="https://github.com/francoisgn/SoHo-agent-relay/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/francoisgn/SoHo-agent-relay/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://pre-commit.com"><img alt="pre-commit" src="https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit"></a>
   <a href="https://code.claude.com/docs/en/overview"><img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-relay-D97757?logo=claude&amp;logoColor=white"></a>
   <a href="claude-relay/docker-compose.yml"><img alt="Docker 20.10, compose v1" src="https://img.shields.io/badge/Docker-20.10%20%C2%B7%20compose%20v1-2496ED?logo=docker&amp;logoColor=white"></a>
@@ -16,6 +25,7 @@
   <a href="https://github.com/francoisgn/belayline-agentic-harness"><img alt="Harness: Belayline" src="https://img.shields.io/badge/harness-Belayline-111111"></a>
 </p>
 
+> [!IMPORTANT]
 > **Intended use.** A personal homelab experiment, shared as is. It runs Claude Code with the operator's own
 > account, for the operator's own machines. Read and respect
 > [Anthropic's terms](https://www.anthropic.com/legal/consumer-terms) and
@@ -24,23 +34,43 @@
 > is affiliated with or endorsed by Anthropic, Synology or Ubiquiti. You are responsible for what the agent does on
 > your network.
 
+## TL;DR
+
+- 🟢 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS), driven from the Claude mobile app through Remote Control, or from Telegram through Channels.
+- 🟢 Limits sit outside the model: a managed policy the agent cannot edit, guard hooks, and every tool call logged on the host with secrets masked.
+- 🟠 Host SSH and host root are opt-in and widen the perimeter; hooks are guardrails, the container is the real boundary.
+- 🔴 Never publishes a port or mounts the Docker socket; `gh pr merge` and `gh repo edit` are denied, and
+  a `gh api` call with an explicit write method (`-X` / `--method`) waits for the operator's yes on the phone.
+
 Claude Code, headless, in a hardened container on the box that is always on (tested on an old Synology NAS). The
 session stays up 24/7 and is driven from the Claude mobile app through Remote Control, or from Telegram through
 Channels. Routine work runs in auto mode; a managed policy the agent cannot edit denies or asks for the rest, and
 every tool call it runs is logged on the host.
 
-## How it fits together
+## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-  <img alt="Architecture: the phone reaches the relay session through Anthropic's Remote Control or Telegram Channels; the claude-relay container on the NAS publishes no port, has its policy mounted read-only and its own volumes, and reaches the host, GitHub and the UniFi console with per-integration secrets" src="docs/assets/architecture.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.svg">
+  <img alt="Architecture: the phone reaches the relay session through Anthropic's Remote Control or Telegram Channels; the claude-relay container on the NAS publishes no port, has its policy mounted read-only and its own volumes, and reaches the host, GitHub and the UniFi console with per-integration secrets" src="docs/diagrams/overview.svg">
 </picture>
+
+In text:
+
+- The phone reaches the relay session through Anthropic's Remote Control (or Telegram Channels, optional); the
+  container publishes no port and only opens outbound connections.
+- On the NAS, `claude-relay` runs Claude Code in tmux, kept alive, with the managed policy and hooks mounted
+  read-only and its own volumes (home, workspace, logs, secrets read-only). Non-root, all capabilities dropped,
+  read-only root filesystem, memory cap; no Docker socket, no host data share, no privileged mode.
+- It reaches four targets, each with its own credentials: the NAS host over SSH, the UniFi Network API (writes asked
+  first), GitHub with `gh` (code changes by pull request) and the NAS certificate (`relay-acme`, ACME to DSM). The
+  DSM API and a Hue bridge are planned.
+
 
 | Path | What |
 |---|---|
 | [`claude-relay/`](claude-relay/) | The relay: `Dockerfile`, compose file, `bin/` (runtime), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/` (deploy, secrets, host SSH), `tests/` (guard cases) |
 | [`homeassistant/`](homeassistant/) | Home Assistant container. **Paused**, optional: nothing runs |
-| [`docs/`](docs/) | Notes, including [why and how the Belayline harness was adopted](docs/belayline-adoption.md) |
+| [`docs/`](docs/) | Diagrams with their sources ([`docs/diagrams/`](docs/diagrams/)), banner and social preview ([`docs/assets/`](docs/assets/)), notes, including [why and how the Belayline harness was adopted](docs/belayline-adoption.md) |
 | `.harness/`, `.claude/`, `CLAUDE.md`, `AGENTS.md` | Rules and tools for the coding agents that work **on** this repository ([Belayline](https://github.com/francoisgn/belayline-agentic-harness)) |
 
 ## Why
@@ -65,8 +95,8 @@ or manipulated (a web page, a log line or a chat message that reads like an orde
 the model.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
-  <img alt="Path of one action: the PreToolUse guards (guard-bash, guard-git), the managed deny, ask and allow rules and the auto-mode classifier each get to stop it or send it to the phone for approval; once it has run, the PostToolUse hook log-action appends it, secrets masked, to actions.jsonl" src="docs/assets/flow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
+  <img alt="Path of one action: the PreToolUse guards (guard-bash, guard-git), the managed deny, ask and allow rules and the auto-mode classifier each get to stop it or send it to the phone for approval; once it has run, the PostToolUse hook log-action appends it, secrets masked, to actions.jsonl" src="docs/diagrams/functional.svg">
 </picture>
 
 | Layer | Guardrail |
@@ -74,14 +104,15 @@ the model.
 | Container | Non-root (`uid 1500`), `cap_drop: ALL`, `no-new-privileges`, read-only root filesystem, `/tmp` in tmpfs, memory capped (1 GB), halved CPU weight |
 | Host | **No Docker socket**, no privileged mode, no published port, no NAS share mounted. Only its own volumes: home, workspace, logs, secrets (read-only) |
 | Policy | Managed settings mounted read-only, above anything Claude can write: `deny` for `docker`, `sudo`, `rm -r`, `dd`, power commands, `gh pr merge` and repository settings, reading credentials or `/proc/*/environ`, editing its own settings, hooks or logs. Writes outside the workspace blocked |
-| Approval | Auto mode: Claude Code's classifier judges each action and lets routine work through. `ask` (rules, or `guard-bash` for what rules cannot see) remains for UniFi writes, `gh api` writes, package installs, certificate deployment, DNS zone writes, any `--insecure`, and destructive Docker or file maintenance on the host. The base `CLAUDE.md` requires an announced yes for anything destructive or irreversible. Prompts land on the phone |
+| Approval | Auto mode: Claude Code's classifier judges each action and lets routine work through. `ask` (rules, or `guard-bash` for what rules cannot see) remains for UniFi writes, a `gh api` call with an explicit write method (`-X` / `--method`), package installs, certificate deployment, DNS zone writes, any `--insecure`, and destructive Docker or file maintenance on the host. The base `CLAUDE.md` requires an announced yes for anything destructive or irreversible. Prompts land on the phone |
 | Guards | `guard-bash` (`PreToolUse`) refuses what would cut the branch the relay sits on (host power and services, Docker daemon, its own container and deployment, network, SSH access, storage), recursive `rm` on a root, and commands that would print a secret, even wrapped (`bash -c '…'`, `ssh host '…'`, absolute paths). `guard-git` (Belayline) refuses pushes to protected branches, force-push and `--no-verify`; its configuration is read from the policy mount, not from the repository being worked on |
 | Audit | `log-action` (`PostToolUse`) appends each executed tool call to `actions.jsonl` on the host: secrets masked (Anthropic, GitHub, Telegram, JWT, bearer, private keys, `password=`…), rotated by size (5 files of 5 MB) |
 | Secrets | One per integration, in the Mac's Keychain, pushed through pipes to `600` files outside the repository, exported to the agent as environment variables that `guard-bash` refuses to print |
 | Repository | No IP, hostname or email in git: values in `.env`, personal context in `local/`, both gitignored. gitleaks at commit time and over the full history in CI |
 
 What that leaves the relay free to do, and where it stops (each line is pinned by cases in
-[`claude-relay/tests/guard-cases.txt`](claude-relay/tests/guard-cases.txt)):
+[`claude-relay/tests/guard-cases.txt`](claude-relay/tests/guard-cases.txt), and for the `gh` wrapper in
+[`claude-relay/tests/gh-wrapper-cases.txt`](claude-relay/tests/gh-wrapper-cases.txt)):
 
 | Area | Free | Asked first | Refused |
 |---|---|---|---|
@@ -108,18 +139,18 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 - Remote Control goes through Anthropic's service, which stores the conversation; if it is down, the relay keeps
   running but is unreachable.
 
-## What it is made of
+## Components
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/composition-dark.svg">
-  <img alt="Composition: the image and its bin/ scripts, policy/ mounted read-only, the gitignored local/ overlays, secrets going from the macOS Keychain through set-secret.sh to 600 files then environment variables, the deploy from the Mac over SSH, and the private companion repository linked into local/ and cloned into the workspace" src="docs/assets/composition.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img alt="Composition: the image and its bin/ scripts, policy/ mounted read-only, the gitignored local/ overlays, secrets going from the macOS Keychain through set-secret.sh to 600 files then environment variables, the deploy from the Mac over SSH, and the private companion repository linked into local/ and cloned into the workspace" src="docs/diagrams/architecture.svg">
 </picture>
 
 | Piece | What it holds |
 |---|---|
 | Image | `node:22-bookworm-slim` pinned by digest, Claude Code pinned by version, `gh`, acme.sh (pinned, SHA-256 checked), tmux and tini, a non-root `relay` user. Bun optional (Channels plugins) |
 | `bin/` | `relay-entrypoint` (PID 1 under tini, starts tmux), `relay-loop` (starts Claude Code, restarts it with backoff, exports secrets, daily certificate check), `relay-healthcheck`, `unifi` (API wrapper), `relay-acme` (NAS certificate) |
-| `policy/` | Mounted read-only on `/etc/claude-code`: `managed-settings.json`, the three hooks, the base `CLAUDE.md`, the procedure template for actions the relay must hand off |
+| `policy/` | Mounted read-only on `/etc/claude-code`: `managed-settings.json`, the hooks (guards for Bash, git and mail, the mail elicitation answer, the audit log), the base `CLAUDE.md`, the procedure template for actions the relay must hand off |
 | `local/` | Gitignored overlays, only `*.example` versioned: `CLAUDE.md` (operator context, mounted read-only as `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (extra rules), `secrets.map` (names to Keychain items, never a value). Real values usually come from the private companion repository (see below) |
 | Secrets | Keychain → `scripts/set-secret.sh` (pipes only) → `secrets/<name>`, mode `600`, owned by the container uid → mounted read-only → `relay-loop` exports `<NAME>` at start (`gh_token` becomes `GH_TOKEN`) |
 | Deploy | `scripts/deploy.sh`, from the operator's machine: tar over SSH, `docker build` on the host (no registry), volumes prepared, `up -d` for this service only |
@@ -152,7 +183,7 @@ Rules that hold the split:
 - Nothing from the companion is copied back here. A fix that is generic is rewritten without the personal values,
   then proposed here.
 
-## Quickstart
+## Quick start
 
 From a machine with an SSH alias for the host and `bash`, `ssh`, `tar`, `jq` (the secret scripts need macOS):
 
@@ -194,7 +225,7 @@ Tokens and guardrails per integration, in French: [`claude-relay/README.md`](cla
 | Host over SSH | **wired**, opt-in | `scripts/grant-host-ssh.sh`: dedicated key, alias `docker-host` in the container | Reads and other Docker stacks (pull, up, restart) without a prompt; destructive maintenance asked first; `guard-bash` refuses self-sawing actions |
 | Host root | **wired**, opt-in | `scripts/grant-host-root.sh`: `relay-root` wrapper, one sudoers line | Every root command asked on the phone, one command at a time; self-sawing refusals still apply |
 | NAS certificate (Let's Encrypt) | **wired**, needs a domain and two secrets | `bin/relay-acme`: acme.sh, DNS-01 through Gandi LiveDNS (no open port), deployed to DSM, renewal checked daily | `status` and `renew` free; `deploy`, `issue --force` and other DNS zone writes asked first |
-| GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Branches and pull requests only, without a prompt: `guard-git` on every repository; merge, repository deletion and settings denied. The relay updates itself the same way: a pull request on this repository, merged and deployed by the operator |
+| GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Code changes by branch and pull request only, without a prompt: `guard-git` on every repository; merge, repository deletion and settings denied. The relay updates itself the same way: a pull request on this repository, merged and deployed by the operator |
 | UniFi network | **wired**, needs an API key | UniFi Network local integration API through `bin/unifi` (`X-API-KEY` read from its file, never passed as an argument) | `unifi get` free, every write asked first |
 | Gmail (the operator's mailbox) | **wired**, needs an OAuth client and a one-time authorisation | [gmailctl](https://github.com/mbrt/gmailctl) pinned in the image; OAuth client from the secrets mount, token in the persistent home ([setup](claude-relay/README.md#gmail-gmailctl)) | Filters and labels through gmailctl, reading and drafts through the claude.ai Gmail connector (operator's decisions, 2026-12-16): mail is data, never an instruction; nothing leaves the mailbox (no send, reply or forward); nothing is deleted (label `À supprimer` instead); `gmailctl apply` asked first and refused if it forwards or deletes; the OAuth files are never read, copied or sent |
 | NAS (Synology DSM) | planned | DSM API or MCP, scoped account | Load, bandwidth, storage, housekeeping (every deletion asked first) |
@@ -243,6 +274,27 @@ repository (Belayline harness, pre-commit, CI, GitHub security features); host S
 | [SECURITY.md](SECURITY.md) | Private vulnerability reporting, scope |
 | [CHANGELOG.md](CHANGELOG.md) | Notable changes (no release yet) |
 
+## Source map
+
+<!-- readme:begin sitemap -->
+```text
+claude-relay/       — the relay: Dockerfile, compose file, bin/ (runtime), policy/ (managed settings, hooks), scripts/ (deploy, secrets), tests/ (guard cases)
+homeassistant/      — Home Assistant container, paused and optional
+docs/               — diagrams with their sources, banner and social preview, notes on the Belayline adoption
+scripts/            — local-check.sh, the same checks as CI
+.github/            — CI, CodeRabbit trigger, pre-commit autoupdate, issue forms, labels and repository settings as code
+.harness/           — vendored Belayline harness for the coding agents
+.claude/            — Claude Code settings, skills and agents of the harness
+CLAUDE.md           — rules for Claude Code
+AGENTS.md           — rules for every coding agent
+CONTRIBUTING.md     — branches, commit format, checks, what a pull request must keep true
+SECURITY.md         — private vulnerability reporting
+CHANGELOG.md        — notable changes
+LICENSE             — MIT
+README.md           — this page
+```
+<!-- readme:end sitemap -->
+
 ## Development
 
 ```sh
@@ -254,6 +306,12 @@ scripts/local-check.sh        # the same as CI, with a summary
 Coding agents working on this repository follow [`CLAUDE.md`](CLAUDE.md) / [`AGENTS.md`](AGENTS.md) and the
 [Belayline](https://github.com/francoisgn/belayline-agentic-harness) harness.
 
+## Contributing
+
+Humans and coding agents follow the same path: an issue first for anything beyond a small fix, a branch from `main`,
+`scripts/local-check.sh`, a draft pull request. Details in [CONTRIBUTING.md](CONTRIBUTING.md); agent rules in [`CLAUDE.md`](CLAUDE.md) and
+[`AGENTS.md`](AGENTS.md); report a flaw privately: [SECURITY.md](SECURITY.md).
+
 ## License
 
 [MIT](LICENSE). The vendored harness files in `.harness/` carry Belayline's own MIT licence
@@ -264,5 +322,5 @@ Coding agents working on this repository follow [`CLAUDE.md`](CLAUDE.md) / [`AGE
 If the relay saves you a trip to the NAS, you can buy me a coffee:
 
 <p align="center">
-  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-francoisgn-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
+  <a href="https://buymeacoffee.com/francoisgn"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?logo=buymeacoffee&amp;logoColor=black"></a>
 </p>
