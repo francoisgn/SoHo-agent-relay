@@ -24,6 +24,8 @@ ARG GMAILCTL_SHA256=a1d483cf4276f00eb9e4923a1db69ed8fe4b5880448e1021437bf74fa7b1
 # SHA-256 from the release's checksums.txt. Bump both together.
 ARG JSONNET_VERSION=0.22.0
 ARG JSONNET_SHA256=e87a93ea44e34da92c15636205c7f2240bf3ac92d00ccb855dbb4e7e03ea6941
+# gcp-inbox-butler (guarded Gmail tool, #38): no release yet, pinned by full commit SHA (git checks the content).
+ARG INBOX_BUTLER_COMMIT=ce8e3a7380823bd9e04e7fc4c06c2e6da3f5ed2c
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -103,6 +105,20 @@ RUN curl -fsSL -o /tmp/jsonnet.tar.gz \
  && chown root:root /usr/local/lib/jsonnet/jsonnet \
  && chmod 0755 /usr/local/lib/jsonnet/jsonnet \
  && rm -f /tmp/jsonnet.tar.gz
+
+# gcp-inbox-butler: standard-library Python, root-owned in /usr/local/lib/inbox-butler; `inbox-butler` on the PATH is
+# the wrapper bin/inbox-butler. Its OAuth client and token live in the persistent home (~/.config/inbox-butler). The
+# build fails if the pinned copy does not import or no longer refuses to send (guard-check: exit 3 = refused).
+RUN git init -q /tmp/ib \
+ && git -C /tmp/ib fetch -q --depth 1 https://github.com/francoisgn/gcp-inbox-butler.git "${INBOX_BUTLER_COMMIT}" \
+ && git -C /tmp/ib checkout -q FETCH_HEAD \
+ && test "$(git -C /tmp/ib rev-parse HEAD)" = "${INBOX_BUTLER_COMMIT}" \
+ && install -d -m 0755 /usr/local/lib/inbox-butler \
+ && cp -r /tmp/ib/src/inbox_butler /tmp/ib/LICENSE /usr/local/lib/inbox-butler/ \
+ && chmod -R u=rwX,go=rX /usr/local/lib/inbox-butler \
+ && rm -rf /tmp/ib \
+ && rc=0 && { PYTHONPATH=/usr/local/lib/inbox-butler python3 -B -m inbox_butler guard-check POST messages/send || rc=$?; } \
+ && test "$rc" = 3
 
 # Claude Code (npm, version épinglée) ; Bun optionnel (le paquet npm choisit le binaire
 # « baseline » sans AVX2, nécessaire sur les vieux Celeron/Atom).

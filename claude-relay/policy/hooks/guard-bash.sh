@@ -253,6 +253,12 @@ gmt=$(awk '
 if grep -Eq "$GMW" <<<"$gmt"; then
   ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"
 fi
+# gcp-inbox-butler: same decision, same limits. Confirmed: `filters apply` and `auth`. Its other commands are free (the
+# tool itself refuses to send, delete, trash or forward).
+IBW="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(/usr/local/bin/)?inbox-butler[[:space:]]+(--json[[:space:]]+)*[\"']?(auth|filters[\"']?[[:space:]]+(--json[[:space:]]+)*[\"']?apply)([[:space:];&|)\"'\`]|\$)"
+if grep -Eq "$IBW" <<<"$gmt"; then
+  ask "inbox-butler filters apply / auth changes the Gmail filters, labels or authorisation: check the diff first"
+fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
   deny "access to the relay's secrets on the host"

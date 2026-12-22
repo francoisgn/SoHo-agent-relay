@@ -328,6 +328,28 @@ check "inbox-butler: no secret, nothing created, silent" "none" "$([ -e "$work/i
 check "relay-loop keeps inbox_butler_credentials out of the environment" yes "$(grep -q 'inbox_butler_credentials |' "$relay/bin/relay-loop" && echo yes || echo no)"
 check "relay-loop runs relay-inbox-butler-link" yes "$(grep -q 'relay-inbox-butler-link' "$relay/bin/relay-loop" && echo yes || echo no)"
 
+# --- 4c. inbox-butler wrapper (against a stub package, path rewritten in a copy) ----------------
+mkdir -p "$work/iblib/inbox_butler" "$work/ibcwd/inbox_butler"
+: >"$work/iblib/inbox_butler/__init__.py"
+: >"$work/ibcwd/inbox_butler/__init__.py"
+cat >"$work/iblib/inbox_butler/cli.py" <<'EOF'
+import os
+import sys
+
+
+def main():
+    env = [k for k in os.environ if k.startswith(("INBOX_BUTLER_", "XDG_CONFIG"))]
+    print("ran", *sys.argv[1:], "env=" + ",".join(env))
+    return 3
+EOF
+printf 'def main():\n    print("hijacked")\n' >"$work/ibcwd/inbox_butler/cli.py"
+sed "s#^lib=.*#lib=$work/iblib#; s#/usr/bin/python3#$(command -v python3)#" "$relay/bin/inbox-butler" >"$work/ibw"
+ibw() { (cd "$work/ibcwd" && INBOX_BUTLER_TOKEN=/x XDG_CONFIG_HOME=/y PYTHONPATH="$work/ibcwd" bash "$work/ibw" "$@" 2>/dev/null) || echo "rc=$?"; }
+check "inbox-butler: arguments, clean environment, exit code kept" "ran --json search a b env= rc=3" "$(ibw --json search 'a b' | tr '\n' ' ' | sed 's/ $//')"
+check "inbox-butler: --token refused" rc=2 "$(ibw --token /x search a)"
+check "inbox-butler: abbreviated --cli refused" rc=2 "$(ibw --cli=/x search a)"
+check "inbox-butler: --audit after --json refused" rc=2 "$(ibw --json --audit /dev/null search a)"
+
 # --- 5. log-action masks gmailctl's secrets ---------------------------------------------------
 fake_cs="cs-$((424242))&<\"'x" fake_rt="1//rt$((777777))" # built here: not credentials
 mkdir -p "$work/lsec" "$work/lh/.gmailctl" "$work/logs"
