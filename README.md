@@ -50,15 +50,15 @@ every tool call it runs is logged on the host.
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-  <img alt="Architecture: the phone reaches the relay session through Anthropic's Remote Control or Telegram Channels; the claude-relay container on the NAS publishes no port, has its policy mounted read-only and its own volumes, and reaches the host, GitHub and the UniFi console with per-integration secrets" src="docs/assets/architecture.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.svg">
+  <img alt="Architecture: the phone reaches the relay session through Anthropic's Remote Control or Telegram Channels; the claude-relay container on the NAS publishes no port, has its policy mounted read-only and its own volumes, and reaches the host, GitHub and the UniFi console with per-integration secrets" src="docs/diagrams/overview.svg">
 </picture>
 
 | Path | What |
 |---|---|
 | [`claude-relay/`](claude-relay/) | The relay: `Dockerfile`, compose file, `bin/` (runtime), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/` (deploy, secrets, host SSH), `tests/` (guard cases) |
 | [`homeassistant/`](homeassistant/) | Home Assistant container. **Paused**, optional: nothing runs |
-| [`docs/`](docs/) | Notes, including [why and how the Belayline harness was adopted](docs/belayline-adoption.md) |
+| [`docs/`](docs/) | Diagrams with their sources ([`docs/diagrams/`](docs/diagrams/)), banner and social preview ([`docs/assets/`](docs/assets/)), notes, including [why and how the Belayline harness was adopted](docs/belayline-adoption.md) |
 | `.harness/`, `.claude/`, `CLAUDE.md`, `AGENTS.md` | Rules and tools for the coding agents that work **on** this repository ([Belayline](https://github.com/francoisgn/belayline-agentic-harness)) |
 
 ## Why
@@ -83,8 +83,8 @@ or manipulated (a web page, a log line or a chat message that reads like an orde
 the model.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
-  <img alt="Path of one action: the PreToolUse guards (guard-bash, guard-git), the managed deny, ask and allow rules and the auto-mode classifier each get to stop it or send it to the phone for approval; once it has run, the PostToolUse hook log-action appends it, secrets masked, to actions.jsonl" src="docs/assets/flow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
+  <img alt="Path of one action: the PreToolUse guards (guard-bash, guard-git), the managed deny, ask and allow rules and the auto-mode classifier each get to stop it or send it to the phone for approval; once it has run, the PostToolUse hook log-action appends it, secrets masked, to actions.jsonl" src="docs/diagrams/functional.svg">
 </picture>
 
 | Layer | Guardrail |
@@ -129,8 +129,8 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 ## Components
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/composition-dark.svg">
-  <img alt="Composition: the image and its bin/ scripts, policy/ mounted read-only, the gitignored local/ overlays, secrets going from the macOS Keychain through set-secret.sh to 600 files then environment variables, the deploy from the Mac over SSH, and the private companion repository linked into local/ and cloned into the workspace" src="docs/assets/composition.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img alt="Composition: the image and its bin/ scripts, policy/ mounted read-only, the gitignored local/ overlays, secrets going from the macOS Keychain through set-secret.sh to 600 files then environment variables, the deploy from the Mac over SSH, and the private companion repository linked into local/ and cloned into the workspace" src="docs/diagrams/architecture.svg">
 </picture>
 
 | Piece | What it holds |

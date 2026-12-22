@@ -90,6 +90,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 def chrome(*args):
     cmd = [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", *args]
+    if hasattr(os, "geteuid") and os.geteuid() == 0:  # root in a container: Chrome refuses its sandbox
+        cmd.insert(1, "--no-sandbox")
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180).stdout
 
 
@@ -107,7 +109,8 @@ def export(port, name):
     fonts = re.findall(r"@font-face\s*{[^}]*}", svg)
     if not any("Excalifont" in f and "data:font/woff2" in f for f in fonts):
         sys.exit(f"{name}: Excalifont is not embedded in the SVG")
-    svg = "".join(svg.split("<!-- svg-source:excalidraw -->"))
+    if "<!-- svg-source:excalidraw -->" not in svg:  # house style D3: the marker says it is an Excalidraw export
+        sys.exit(f"{name}: the Excalidraw marker is missing")
     if re.search(r"url\(\s*[\"']?(https?:)?//", svg):
         sys.exit(f"{name}: the SVG references an external URL")
     families = set(re.findall(r'font-family="([^"]*)"', svg))
