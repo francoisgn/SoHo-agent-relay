@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# gh wrapper (#47): refuses what stays with the operator, from the arguments the shell finally passes, so no spelling
+# of the command line (quotes, variables, substitutions, globs, options before the subcommand) gets around it.
+# Refused: pr merge; repo delete|edit|rename|archive|unarchive, repo deploy-key add|delete; ssh-key|gpg-key
+# add|delete; alias set|import|delete; extension install|upgrade|remove|exec; secret, variable, ruleset, workflow;
+# release delete|delete-asset; auth (except `auth git-credential` run by git, the credential helper); an unknown
+# command (an alias or an extension); an option before the subcommand other than -R/--repo; a help flag with a value.
+# gh api: the same targets through REST (merge, repository settings, keys, hooks, collaborators, branch protection,
+# rulesets, Actions, dispatch, environments, transfer, release deletion, organisations; a write must name a canonical
+# api.github.com path) and GraphQL mutations that merge or change settings (their names anywhere in the query, also from a
+# file or stdin, which the wrapper reads once and hands to gh as content). Other gh api writes stay with guard-bash's
+# confirmation.
+# gh's configuration is pinned to a root-owned read-only directory: no alias from a file the relay writes.
+# The real binary is in a 0711 folder and guard-bash refuses commands that name it, but it stays executable by path:
+# this wrapper is a layer, not a boundary (README: the token's scopes and branch protection are the boundary).
+set -euo pipefail
+
+REAL=/usr/local/lib/gh/gh
+CONF=/usr/local/lib/gh-config
+
+export GH_CONFIG_DIR=$CONF GH_NO_UPDATE_NOTIFIER=1
+unset GH_HOST
+
+ko() {
+  printf 'gh (relay): %s stays with the operator. Write a handoff for the operator instead.\n' "$*" >&2
+  exit 1
+}
+usage() {
+  printf 'gh (relay): %s\n' "$*" >&2
+  exit 1
+}
+
+[ "$#" -gt 0 ] || exec "$REAL"
+args=("$@")
+# Help flags decide nothing: pflag keeps the last value, so `--help … --help=false` would run the command.
+for a in "${args[@]}"; do
+  [[ $a == --help=* ]] && usage "write --help alone"
+done
+grp=${args[0]}
+case $grp in
+  -*)
+    [[ $# -eq 1 && ($grp == --help || $grp == --version) ]] && exec "$REAL" "$grp"
+    usage "option '$grp' before the command: write gh <command> <subcommand> [options]"
+    ;;
+esac
+i=1
+
+# The subcommand: the next word, after an optional -R/--repo and its value. Any other option before it is refused:
+# cobra skips the word after an unknown option, so `gh pr --x a merge` would be a merge.
+sub="" si=-1
+while ((i < ${#args[@]})); do
+  a=${args[i]}
+  case $a in
+    -R | --repo) i=$((i + 2)) ;;
+    -R?* | --repo=*) i=$((i + 1)) ;;
+    -*) break ;;
+    *) sub=$a si=$i; break ;;
+  esac
+done
+sub_next() { # the word after the subcommand, if it is not an option
+  local w=${args[si + 1]-}
+  [[ $w == -* ]] && w=""
+  printf '%s' "$w"
+}
+needs_sub() { # groups whose subcommand decides: an option before it is refused (a lone --help shows the group's help)
+  if ((si < 0)) && ((i < ${#args[@]})); then
+    [[ ${args[i]} == --help && $((i + 1)) -eq ${#args[@]} ]] && return
+    usage "option '${args[i]}' before the subcommand of 'gh $grp': write gh $grp <subcommand> [options]"
+  fi
+}
+
+# git's credential helper (`!gh auth git-credential`, bin/relay-loop): allowed only with git as an ancestor.
+from_git() {
+  local p=$PPID c k
+  for ((k = 0; k < 4 && p > 1; k++)); do
+    c=$(cat "/proc/$p/comm" 2>/dev/null) || return 1
+    [[ $c == git || $c == git-* ]] && return 0
+    p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null) || return 1
+  done
+  return 1
+}
+
+case $grp in
+  pr)
+    needs_sub
+    [[ $sub == merge ]] && ko "merging a pull request"
+    ;;
+  repo)
+    needs_sub
+    case $sub in
+      delete | edit | rename | archive | unarchive) ko "changing or deleting a repository (gh repo $sub)" ;;
+      autolink)
+        [[ ${args[si + 1]-} == -* ]] && usage "write gh repo autolink <subcommand> [options]"
+        [[ $(sub_next) =~ ^(create|delete)$ ]] && ko "a repository autolink"
+        ;;
+      deploy-key)
+        [[ ${args[si + 1]-} == -* ]] && usage "write gh repo deploy-key <subcommand> [options]"
+        [[ $(sub_next) =~ ^(add|delete)$ ]] && ko "a deploy key"
+        ;;
+    esac
+    ;;
+  ssh-key | gpg-key)
+    needs_sub
+    [[ $sub =~ ^(add|delete)$ ]] && ko "an account key (gh $grp $sub)"
+    ;;
+  alias)
+    needs_sub
+    [[ $sub =~ ^(set|import|delete)$ ]] && ko "a gh alias (gh alias $sub)"
+    ;;
+  extension | extensions | ext)
+    needs_sub
+    [[ $sub =~ ^(install|upgrade|remove|exec)$ ]] && ko "a gh extension (gh $grp $sub)"
+    ;;
+  secret | variable | ruleset | workflow) ko "gh $grp" ;;
+  release)
+    needs_sub
+    [[ $sub =~ ^(delete|delete-asset)$ ]] && ko "deleting a release or its assets"
+    ;;
+  auth)
+    if [[ $sub == git-credential ]] && from_git; then exec "$REAL" "$@"; fi
+    ko "gh auth (tokens and login)"
+    ;;
+  api) ;;
+  agent-task | attestation | browse | cache | codespace | completion | config | copilot | gist | help | issue | label | \
+    org | preview | project | run | search | status | version | licenses | accessibility | actions | environment | \
+    exit-codes | formatting | mintty | reference) ;;
+  *) ko "'gh $grp' is not a gh command here (an alias or an extension)" ;;
+esac
+[[ $grp == api ]] || exec "$REAL" "$@"
+
+# --- gh api: method, endpoint, fields and body, read from the final arguments ---------------------------------------
+# The argv is rebuilt as it is read: a field or a body read from a file or stdin is read once, here, and handed to gh
+# as content (a raw field), so what is checked is what gh sends.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+out=(api) method="" hmethod="" ep="" body=0 query="" input="" snap=0
+take() { # the value of an option: attached (rest of the word) or the next argument
+  if [ -n "$1" ]; then val=$1; else i=$((i + 1)); val=${args[i]-}; fi
+}
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; } # Bash 3.2 (a Mac's) has no ${x,,}
+readfile() { # $1 = path or -, prints the content (read once)
+  if [[ $1 == - ]]; then cat; else
+    [ -r "$1" ] || usage "cannot read '$1'"
+    cat -- "$1"
+  fi
+}
+field() { # $1 = f (raw) or F (typed), $2 = key=value; pushes the field to out
+  local k=${2%%=*} v=${2#*=} f
+  body=1
+  # gh ends a key at its first [ ] or = (pkg/cmd/api/fields.go, parseFields): query[, query] or [query] is the query.
+  if [[ $k != query && $k =~ (^|[][])query($|[][]) ]]; then ko "a query field written with brackets ('$k')"; fi
+  if [[ $1 == F && $v == @* && $k == query ]]; then
+    # The checked query goes to gh as content: a file gh read again could be rewritten after the check.
+    v=$(readfile "${v#@}")
+    out+=(--raw-field "$k=$v")
+  elif [[ $1 == F && $v == @* ]]; then
+    # An unchecked field: read once into a snapshot gh reads in turn, bytes unchanged (trailing newlines, NUL); gh
+    # sends an @file value as it is, placeholders untouched (pkg/cmd/api/fields.go, magicFieldValue).
+    snap=$((snap + 1)) f=$tmp/field$snap
+    readfile "${v#@}" >"$f"
+    out+=(-F "$k=@$f")
+    v=$(cat -- "$f")
+  elif [[ $k == query ]]; then
+    # gh fills {owner} {repo} {branch} (and :owner…) inside a typed field: the checked query must reach gh as written.
+    out+=(--raw-field "$k=$v")
+  else
+    out+=("-$1" "$2")
+  fi
+  if [[ $k == query ]]; then query+=$'\n'$v; fi
+}
+header() { # $1 = header; a method override is recorded (it can only add a write, never remove one)
+  out+=(-H "$1")
+  local h
+  h=$(lower "$1")
+  h=${h// /}
+  if [[ $h == x-http-method-override:* ]]; then hmethod=${1#*:}; fi
+}
+for ((i = 1; i < ${#args[@]}; i++)); do
+  a=${args[i]} val=""
+  case $a in
+    --method=*) method=${a#--method=}; out+=("$a") ;;
+    --method) take ""; method=$val; out+=(--method "$val") ;;
+    --field=*) field F "${a#*=}" ;;
+    --raw-field=*) field f "${a#*=}" ;;
+    --field) take ""; field F "$val" ;;
+    --raw-field) take ""; field f "$val" ;;
+    --input=* | --input)
+      if [[ $a == --input=* ]]; then val=${a#--input=}; else take ""; fi
+      body=1
+      readfile "$val" >"$tmp/input"
+      input=$tmp/input
+      out+=(--input "$tmp/input")
+      ;;
+    --header=*) header "${a#--header=}" ;;
+    --header) take ""; header "$val" ;;
+    --hostname=* | --hostname)
+      if [[ $a == --hostname=* ]]; then val=${a#--hostname=}; else take ""; fi
+      [[ $(lower "$val") == github.com ]] || ko "gh api to another host"
+      out+=(--hostname "$val")
+      ;;
+    --jq | --template | --preview | --cache) take ""; out+=("$a" "$val") ;;
+    --*) out+=("$a") ;;
+    -?*)
+      # A cluster of short flags: the first that takes a value ends it (value attached or next word).
+      rest=${a#-} pre=""
+      while [ -n "$rest" ]; do
+        c=${rest:0:1} rest=${rest:1}
+        case $c in
+          X | f | F | H | q | t | p)
+            take "${rest#=}"
+            [ -n "$pre" ] && out+=("-$pre")
+            case $c in
+              X) method=$val; out+=(-X "$val") ;;
+              f | F) field "$c" "$val" ;;
+              H) header "$val" ;;
+              *) out+=("-$c" "$val") ;;
+            esac
+            pre="" rest=""
+            ;;
+          *) pre+=$c ;;
+        esac
+      done
+      [ -n "$pre" ] && out+=("-$pre")
+      ;;
+    *)
+      [ -z "$ep" ] && ep=$a
+      out+=("$a")
+      ;;
+  esac
+done
+up() { local m=${1// /}; printf '%s' "$m" | tr '[:lower:]' '[:upper:]'; }
+method=$(up "$method")
+hmethod=$(up "$hmethod")
+[ -n "$method" ] || { ((body)) && method=POST || method=GET; }
+write=0
+[[ $method != GET && $method != HEAD ]] && write=1
+[[ -n $hmethod && $hmethod != GET && $hmethod != HEAD ]] && write=1
+
+# The endpoint: only api.github.com; a write names a canonical path (what the check reads is what GitHub routes).
+p=$ep
+shopt -s nocasematch
+if [[ $p =~ ^[a-z][a-z0-9+.-]*: ]]; then
+  [[ $p =~ ^https://api\.github\.com(:443)?/ ]] || ko "gh api to another host"
+  p=${p#*://}
+  p=${p#*/}
+fi
+shopt -u nocasematch
+p=${p#/}
+p=$(lower "$p")
+# GraphQL takes no query string (the check reads the body only).
+[[ ${p%%\?*} =~ ^graphql/?$ && $p == *\?* ]] && ko "a GraphQL request with a query string"
+p=${p%%\?*}
+# A placeholder as the first segment could become any endpoint, graphql included, whatever the method.
+[[ ${p%%/*} =~ [{}:] ]] && ko "a placeholder as the endpoint ('$ep')"
+if ((write)); then
+  # A plain path: gh substitutes {owner} {repo} {branch} and :owner :repo :branch from values the relay controls
+  # (GH_REPO, the git remote, the branch), which can reshape the path it sends: no placeholder in a write.
+  IFS=/ read -r -a seg <<<"$p"
+  [[ $p == */ || ${#seg[@]} -eq 0 ]] && ko "a write to a non-canonical endpoint ('$ep': write the plain path)"
+  for ((k = 0; k < ${#seg[@]}; k++)); do
+    w=${seg[k]}
+    if [[ ! $w =~ ^[a-z0-9._-]+$ || $w == . || $w == .. ]]; then
+      ko "a write to a non-canonical endpoint ('$ep': write the plain path, owner and repository by name)"
+    fi
+  done
+fi
+p=$(sed -E -e 's#^repositories/[0-9]+#repos/id/id#' -e 's#^organizations/[0-9]+#orgs/id#' <<<"$p")
+
+run() { # the checked argv; temporary files are removed afterwards
+  set +e
+  "$REAL" "${out[@]}"
+  rc=$?
+  exit "$rc"
+}
+
+if [[ $p == graphql ]]; then
+  # The blocked field names anywhere in the query text (no attempt to tell strings or comments apart: GraphQL's lexer
+  # has corner cases); text such as a comment body goes in a variable (-f body=…). --input is refused.
+  # No --input: gh would read the body from a file the relay can rewrite after the check. Query and variables go as
+  # fields (-f query=…, -F n=3, -f 'v[k]=…').
+  [ -z "$input" ] || ko "gh api graphql --input (send the query as -f query=… and variables as fields)"
+  hit=$(python3 -I -c 'import re,sys
+q=sys.stdin.read()
+blocked={"mergePullRequest","enablePullRequestAutoMerge","enqueuePullRequest","mergeBranch","updateRepository",
+ "archiveRepository","unarchiveRepository","createBranchProtectionRule","updateBranchProtectionRule",
+ "deleteBranchProtectionRule","createRepositoryRuleset","updateRepositoryRuleset","deleteRepositoryRuleset",
+ "createEnvironment","updateEnvironment","deleteEnvironment","updateRepositoryWebCommitSignoffSetting",
+ "createDeployKey","deleteDeployKey"}
+for t in re.findall(r"[_A-Za-z][_0-9A-Za-z]*", q):
+    if t in blocked:
+        print(t); break' <<<"$query") || ko "a GraphQL query the wrapper cannot read"
+  [ -z "$hit" ] || ko "a GraphQL query naming $hit (merge or repository settings; text belongs in a variable, -f body=…)"
+  run
+fi
+
+if ((write)); then
+  R='repos/[^/]+/[^/]+'
+  if [[ $p =~ ^$R$ ]] ||
+    [[ $p =~ ^$R/(pulls/[^/]+/merge|merges)$ ]] ||
+    [[ $p =~ ^$R/(keys|hooks|collaborators|invitations|rulesets|environments|transfer|dispatches|autolinks|pages|topics|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting|branches/[^/]+/(protection|rename)|actions/(secrets|variables|permissions|workflows|runners|oidc)|dependabot/secrets|codespaces/secrets)(/|$) ]] ||
+    [[ ($method == DELETE || $hmethod == DELETE) && $p =~ ^$R/releases/(assets/)?[0-9]+$ ]] ||
+    [[ $p =~ ^(user|users/[^/]+)/(keys|gpg_keys|ssh_signing_keys)(/|$) ]] ||
+    [[ $p =~ ^orgs/ ]]; then
+    ko "a write to $p (merge, repository settings, keys, Actions or organisation)"
+  fi
+fi
+run

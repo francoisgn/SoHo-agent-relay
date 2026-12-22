@@ -55,6 +55,18 @@ RUN echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io \
  && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* /etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io
 
+# gh: the real binary moves to /usr/local/lib/gh (0711, as gmailctl and jsonnet); `gh` on the PATH is the wrapper
+# bin/gh (#47), which refuses what stays with the operator (merge, repository settings, keys, secrets, workflows,
+# aliases, extensions) from the final arguments, whatever the spelling of the command line. gh's configuration is a
+# root-owned read-only directory (no alias the relay could write), set by the wrapper.
+RUN install -d -m 0711 /usr/local/lib/gh \
+ && mv /usr/bin/gh /usr/local/lib/gh/gh \
+ && chown root:root /usr/local/lib/gh/gh \
+ && chmod 0755 /usr/local/lib/gh/gh \
+ && install -d -m 0755 /usr/local/lib/gh-config \
+ && printf 'version: "1"\ngit_protocol: https\nprompt: disabled\naliases: {}\n' >/usr/local/lib/gh-config/config.yml \
+ && chmod 0444 /usr/local/lib/gh-config/config.yml
+
 # acme.sh en lecture seule dans /opt/acme.sh : le script et ses hooks dnsapi/ et deploy/ ;
 # son état (compte, certificats) va dans le home persistant (bin/relay-acme --config-home).
 RUN curl -fsSL -o /tmp/acme.tar.gz \
