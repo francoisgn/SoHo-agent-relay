@@ -130,7 +130,7 @@ esac
 
 # --- gh api: method, endpoint, fields and body, read from the final arguments ---------------------------------------
 # The argv is rebuilt as it is read: a field or a body read from a file or stdin is read once, here, and handed to gh
-# as content (a raw field, or a private copy for --input), so what is checked is what gh sends.
+# as content (a raw field), so what is checked is what gh sends.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 out=(api) method="" hmethod="" ep="" body=0 query="" input="" snap=0
@@ -149,9 +149,13 @@ field() { # $1 = f (raw) or F (typed), $2 = key=value; pushes the field to out
   body=1
   # gh ends a key at its first [ ] or = (pkg/cmd/api/fields.go, parseFields): query[, query] or [query] is the query.
   if [[ $k != query && $k =~ (^|[][])query($|[][]) ]]; then ko "a query field written with brackets ('$k')"; fi
-  if [[ $1 == F && $v == @* ]]; then
-    # Read once into a private snapshot that gh reads in turn: bytes unchanged (trailing newlines, NUL), and gh
-    # sends an @file value as it is, placeholders untouched (magicFieldValue, same file).
+  if [[ $1 == F && $v == @* && $k == query ]]; then
+    # The checked query goes to gh as content: a file gh read again could be rewritten after the check.
+    v=$(readfile "${v#@}")
+    out+=(--raw-field "$k=$v")
+  elif [[ $1 == F && $v == @* ]]; then
+    # An unchecked field: read once into a snapshot gh reads in turn, bytes unchanged (trailing newlines, NUL); gh
+    # sends an @file value as it is, placeholders untouched (pkg/cmd/api/fields.go, magicFieldValue).
     snap=$((snap + 1)) f=$tmp/field$snap
     readfile "${v#@}" >"$f"
     out+=(-F "$k=@$f")
@@ -271,20 +275,10 @@ run() { # the checked argv; temporary files are removed afterwards
 
 if [[ $p == graphql ]]; then
   # The blocked field names anywhere in the query text (no attempt to tell strings or comments apart: GraphQL's lexer
-  # has corner cases); text such as a comment body goes in a variable (-f body=…). A JSON body must be an object whose
-  # query is a string. Unreadable: refused.
-  if [ -n "$input" ]; then
-    query+=$'\n'$(python3 -I -c 'import json,sys
-def pairs(kv):
-    keys=[k for k, _ in kv]
-    if len(keys) != len(set(keys)):
-        sys.exit(1)
-    return dict(kv)
-d=json.load(open(sys.argv[1]), object_pairs_hook=pairs)
-if not isinstance(d, dict) or not isinstance(d.get("query"), str):
-    sys.exit(1)
-print(d["query"])' "$input" 2>/dev/null) || ko "a GraphQL body that is not a JSON object with one query"
-  fi
+  # has corner cases); text such as a comment body goes in a variable (-f body=…). --input is refused.
+  # No --input: gh would read the body from a file the relay can rewrite after the check. Query and variables go as
+  # fields (-f query=…, -F n=3, -f 'v[k]=…').
+  [ -z "$input" ] || ko "gh api graphql --input (send the query as -f query=… and variables as fields)"
   hit=$(python3 -I -c 'import re,sys
 q=sys.stdin.read()
 blocked={"mergePullRequest","enablePullRequestAutoMerge","enqueuePullRequest","mergeBranch","updateRepository",

@@ -18,6 +18,7 @@ chmod +x "$tmp/gh"
 printf 'mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\n' >"$tmp/mutation.graphql"
 printf 'query { viewer { login } }\n' >"$tmp/query.graphql"
 printf '{"query":"mutation{mergePullRequest}","query":"query{__typename}"}\n' >"$tmp/duplicate.json"
+printf '{"query":"query{viewer{login}}"}\n' >"$tmp/object.json"
 printf '[{"query":"mutation{mergePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}]\n' >"$tmp/array.json"
 printf '{"query":"mutation{m\\u0065rgePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}\n' >"$tmp/escaped.json"
 
@@ -42,6 +43,7 @@ while IFS=$'\t' read -r expected line; do
   line=${line//ESCAPED_FILE/$tmp/escaped.json}
   line=${line//ARRAY_FILE/$tmp/array.json}
   line=${line//DUPLICATE_FILE/$tmp/duplicate.json}
+  line=${line//OBJECT_FILE/$tmp/object.json}
   args=()
   eval "args=($line)"
   check "$expected" "$line" "${args[@]}"
@@ -86,15 +88,16 @@ else
   printf '%sko%s   the snapshot must keep the file bytes: %s\n' "$r" "$n" "$out"
   fail=$((fail + 1))
 fi
+printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
+# A checked query read from a file goes to gh as content, never as a path gh would read after the check.
 total=$((total + 1))
 out=$("$tmp/gh" api graphql -F query=@"$tmp/query.graphql" </dev/null 2>&1)
-if [[ $out == RAN* && $out == *"q u e r y"* ]]; then
-  printf '%sok%s   run    checked query file passed as its snapshot\n' "$g" "$n"
+if [[ $out == RAN* && $out == *"--raw-field query="*viewer* && $out != *@* ]]; then
+  printf '%sok%s   run    checked query file passed as content\n' "$g" "$n"
 else
-  printf '%sko%s   the wrapper must pass the snapshot it checked: %s\n' "$r" "$n" "$out"
+  printf '%sko%s   the checked query must reach gh as content: %s\n' "$r" "$n" "$out"
   fail=$((fail + 1))
 fi
-printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
 
 # git's credential helper (`!gh auth git-credential`) runs the wrapper with git as an ancestor: allowed there only.
 # The wrapper reads /proc (the relay's Linux container); on a Mac this case is skipped.

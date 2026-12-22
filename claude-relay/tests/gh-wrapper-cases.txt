@@ -155,3 +155,5 @@ refuse	api graphql -F 'query]=mutation{mergePullRequest}'
 refuse	api graphql -f '[query]=x'
 refuse	api graphql -F 'query[=@MUTATION_FILE'
 run	api graphql -f query='query{viewer{login}}' -f 'vars[a]=1'
+# Fable on 294222c: a checked value never goes to gh as a file it reads again.
+refuse	api graphql --input OBJECT_FILE
