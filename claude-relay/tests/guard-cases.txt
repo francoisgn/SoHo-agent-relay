@@ -210,6 +210,26 @@ ask	gh api repos/o/r/issues/1/comments -fbody=x
 allow	gh api graphql -f query='<NL>  query { viewer { login } }<NL>'
 allow	gh api graphql --paginate -f query='query($endCursor:String){ viewer { repositories(first:100, after:$endCursor){ nodes { name } pageInfo { hasNextPage endCursor } } } }' --jq '.data.viewer.repositories.nodes[].name'
 allow	gh api repos/o/r/issues --jq '.[].title'
+# #51 round 2: arguments from an expansion, other method spellings, gh's --jq reading the environment.
+ask	gh api $(cat /workspace/args)
+ask	gh api $A
+ask	cat /workspace/args | xargs gh api
+ask	gh api repos/$O/pulls
+ask	gh api -X=DELETE repos/o/r/git/refs/heads/x
+ask	gh api -iX DELETE repos/o/r/git/refs/heads/x
+ask	gh api -X $'DELETE' repos/o/r/git/refs/heads/x
+ask	gh api -X $M repos/o/r/git/refs/heads/x
+ask	gh api repos/o/r/issues/1/comments -H 'X-HTTP-Method-Override: DELETE'
+deny	gh api user --jq 'env.GH_TOKEN'
+deny	gh api user --jq '$ENV'
+deny	gh api user -q env
+deny	gh api graphql -f query='{ viewer { login } }' --jq 'env.GH_TOKEN'
+allow	gh api "repos/$OWNER/$REPO/pulls"
+allow	gh api -X GET repos/o/r/issues
+allow	gh api repos/o/r --jq '.environment_url'
+allow	gh api graphql -f query='{ viewer { login } }' | jq -r '.data.viewer.login'
+allow	gh api graphql -f query='{ viewer { login } }' 2>/dev/null
+allow	gh api graphql \<NL>  -f query='{ viewer { login } }'
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions

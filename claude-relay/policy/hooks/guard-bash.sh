@@ -12,6 +12,7 @@ set -uo pipefail
 cmd=$(jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
 # Line continuations: the shell joins `docker restart \<newline>claude-relay` before running it, while grep
 # reads line by line. The joined text is checked in addition to the raw one, never instead of it.
+raw_cmd=$cmd   # as typed, for the strict GraphQL read form (gql_read_inline joins continuations itself)
 if [[ $cmd == *$'\\\n'* ]]; then
   cmd+=$'\n'${cmd//$'\\\n'/}
 fi
@@ -180,6 +181,8 @@ gql_read_inline() { # true only for: gh api graphql, one inline read query, plai
   local re_field="^(-f|-F|--field|--raw-field)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=('[^']*'|[A-Za-z0-9_.:/-]+)([[:space:]]|\$)"
   local re_flag="^(--paginate|--slurp)([[:space:]]|\$)"
   local re_out="^(--jq|-q|--template|-t)[[:space:]]+'[^']*'([[:space:]]|\$)"
+  local re_tail="^(2>[[:space:]]*/dev/null|\\|[[:space:]]*jq([[:space:]]+-[a-zA-Z]+)*[[:space:]]+'[^']*')[[:space:]]*\$"
+  rest=${rest//$'\\\n'/ }
   [[ $rest =~ ^[[:space:]]*gh[[:space:]]+api[[:space:]]+graphql([[:space:]]|$) ]] || return 1
   rest=${rest#*graphql}
   while :; do
@@ -194,6 +197,8 @@ gql_read_inline() { # true only for: gh api graphql, one inline read query, plai
       [[ ${BASH_REMATCH[2]} == query || ${BASH_REMATCH[2]} == operationName ]] && return 1
     elif [[ $rest =~ $re_flag || $rest =~ $re_out ]]; then
       n=${#BASH_REMATCH[0]}
+    elif [[ $rest =~ $re_tail ]]; then
+      break
     else
       return 1
     fi
@@ -202,12 +207,30 @@ gql_read_inline() { # true only for: gh api graphql, one inline read query, plai
   [ "$q" -eq 1 ]
 }
 flat=${cmd//[\"\'\\]/}
+# gh's own --jq / -q reads the environment as jq does (env, $ENV): refused like `jq env`.
+if grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]" <<<"$flat" \
+  && grep -Eq "(--jq|[[:space:]]-q)[=[:space:]](.*[^[:alnum:]_.\$-])?(\\\$ENV|env([^[:alnum:]_-]|\$))" <<<"$flat"; then
+  deny "gh --jq reading env / \$ENV would print the environment, secrets included"
+fi
+# gh api fed by xargs, or with an argument from an unquoted expansion: the flags it ends up with cannot be seen.
+unquoted=$(sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g" <<<"$cmd")
+if grep -Eq "(^|[^[:alnum:]_.-])xargs([[:space:]][^|;&]*)?[[:space:]]gh([[:space:]]|\$)" <<<"$flat" \
+  || { grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]+api([[:space:]]|\$)" <<<"$flat" \
+    && grep -Eq '\$|`' <<<"$(grep -Eo "gh[[:space:]]+api([^;&|]*)" <<<"$unquoted")"; }; then
+  ask "gh api whose arguments come from an expansion or xargs (the method and fields cannot be read)"
+fi
 if grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]+api([[:space:]]|\$)" <<<"$flat"; then
+  # A method that is not a literal GET or HEAD, however spelled (-X=, -iX, a variable), or an override header.
+  while read -r m; do
+    [[ $m =~ ^(GET|HEAD)$ ]] || ask "GitHub API write (gh api with a method other than GET)"
+  done < <(grep -Eo "[[:space:]](-[a-zA-Z]*X|--method)([=[:space:]]+[^[:space:]]*)?" <<<"$flat" \
+    | sed -E 's/^[[:space:]]*(-[a-zA-Z]*X|--method)[=[:space:]]*//' | tr '[:lower:]' '[:upper:]')
+  grep -Eiq "method-override" <<<"$flat" && ask "GitHub API write (method override header)"
   if grep -Eiq "graphql" <<<"$flat"; then
     grep -Eiq "mutation" <<<"$flat" && ask "GitHub GraphQL mutation"
     # #50: a read is free only in one strict form; anything else (a query from a file, stdin, a variable or a
     # substitution, a body, a second query, another spelling) can hold a mutation the text cannot see.
-    gql_read_inline "$cmd" \
+    gql_read_inline "$raw_cmd" \
       || ask "GitHub GraphQL call that is not one inline read (gh api graphql -f query='query …' and plain fields)"
   elif grep -Eiq "[[:space:]](-X[[:space:]]*|--method[[:space:]=]+)(POST|PUT|PATCH|DELETE)|[[:space:]](-[a-zA-Z]*[fF][^[:space:]]*|--field|--raw-field|--input)([[:space:]=]|\$)" <<<"$flat"; then
     ask "GitHub API write (gh api with a method, fields or a body)"
