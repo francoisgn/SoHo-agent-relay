@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Always-on Claude Code relay on a home NAS, driven from your phone, with guardrails outside the model.</strong><br>
-  <sub>hardened container · Remote Control from the phone · managed policy and guard hooks · audit log · PR-only GitHub</sub>
+  <sub>hardened container · Remote Control from the phone · managed policy and guard hooks · audit log · code changes on GitHub by pull request only</sub>
 </p>
 
 <p align="center">
@@ -54,6 +54,18 @@ every tool call it runs is logged on the host.
   <img alt="Architecture: the phone reaches the relay session through Anthropic's Remote Control or Telegram Channels; the claude-relay container on the NAS publishes no port, has its policy mounted read-only and its own volumes, and reaches the host, GitHub and the UniFi console with per-integration secrets" src="docs/diagrams/overview.svg">
 </picture>
 
+In text:
+
+- The phone reaches the relay session through Anthropic's Remote Control (or Telegram Channels, optional); the
+  container publishes no port and only opens outbound connections.
+- On the NAS, `claude-relay` runs Claude Code in tmux, kept alive, with the managed policy and hooks mounted
+  read-only and its own volumes (home, workspace, logs, secrets read-only). Non-root, all capabilities dropped,
+  read-only root filesystem, memory cap; no Docker socket, no host data share, no privileged mode.
+- It reaches four targets, each with its own credentials: the NAS host over SSH, the UniFi Network API (writes asked
+  first), GitHub with `gh` (code changes by pull request) and the NAS certificate (`relay-acme`, ACME to DSM). The
+  DSM API and a Hue bridge are planned.
+
+
 | Path | What |
 |---|---|
 | [`claude-relay/`](claude-relay/) | The relay: `Dockerfile`, compose file, `bin/` (runtime), `policy/` (managed settings, hooks, base `CLAUDE.md`), `scripts/` (deploy, secrets, host SSH), `tests/` (guard cases) |
@@ -99,7 +111,8 @@ the model.
 | Repository | No IP, hostname or email in git: values in `.env`, personal context in `local/`, both gitignored. gitleaks at commit time and over the full history in CI |
 
 What that leaves the relay free to do, and where it stops (each line is pinned by cases in
-[`claude-relay/tests/guard-cases.txt`](claude-relay/tests/guard-cases.txt)):
+[`claude-relay/tests/guard-cases.txt`](claude-relay/tests/guard-cases.txt), and for the `gh` wrapper in
+[`claude-relay/tests/gh-wrapper-cases.txt`](claude-relay/tests/gh-wrapper-cases.txt)):
 
 | Area | Free | Asked first | Refused |
 |---|---|---|---|
@@ -137,7 +150,7 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 |---|---|
 | Image | `node:22-bookworm-slim` pinned by digest, Claude Code pinned by version, `gh`, acme.sh (pinned, SHA-256 checked), tmux and tini, a non-root `relay` user. Bun optional (Channels plugins) |
 | `bin/` | `relay-entrypoint` (PID 1 under tini, starts tmux), `relay-loop` (starts Claude Code, restarts it with backoff, exports secrets, daily certificate check), `relay-healthcheck`, `unifi` (API wrapper), `relay-acme` (NAS certificate) |
-| `policy/` | Mounted read-only on `/etc/claude-code`: `managed-settings.json`, the three hooks, the base `CLAUDE.md`, the procedure template for actions the relay must hand off |
+| `policy/` | Mounted read-only on `/etc/claude-code`: `managed-settings.json`, the hooks (guards for Bash, git and mail, the mail elicitation answer, the audit log), the base `CLAUDE.md`, the procedure template for actions the relay must hand off |
 | `local/` | Gitignored overlays, only `*.example` versioned: `CLAUDE.md` (operator context, mounted read-only as `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (extra rules), `secrets.map` (names to Keychain items, never a value). Real values usually come from the private companion repository (see below) |
 | Secrets | Keychain → `scripts/set-secret.sh` (pipes only) → `secrets/<name>`, mode `600`, owned by the container uid → mounted read-only → `relay-loop` exports `<NAME>` at start (`gh_token` becomes `GH_TOKEN`) |
 | Deploy | `scripts/deploy.sh`, from the operator's machine: tar over SSH, `docker build` on the host (no registry), volumes prepared, `up -d` for this service only |
@@ -212,7 +225,7 @@ Tokens and guardrails per integration, in French: [`claude-relay/README.md`](cla
 | Host over SSH | **wired**, opt-in | `scripts/grant-host-ssh.sh`: dedicated key, alias `docker-host` in the container | Reads and other Docker stacks (pull, up, restart) without a prompt; destructive maintenance asked first; `guard-bash` refuses self-sawing actions |
 | Host root | **wired**, opt-in | `scripts/grant-host-root.sh`: `relay-root` wrapper, one sudoers line | Every root command asked on the phone, one command at a time; self-sawing refusals still apply |
 | NAS certificate (Let's Encrypt) | **wired**, needs a domain and two secrets | `bin/relay-acme`: acme.sh, DNS-01 through Gandi LiveDNS (no open port), deployed to DSM, renewal checked daily | `status` and `renew` free; `deploy`, `issue --force` and other DNS zone writes asked first |
-| GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Branches and pull requests only, without a prompt: `guard-git` on every repository; merge, repository deletion and settings denied. The relay updates itself the same way: a pull request on this repository, merged and deployed by the operator |
+| GitHub (all the operator's repositories) | **wired**, needs a token | `gh` and `git` over HTTPS, fine-grained token (contents, pull requests, issues; no administration, no workflows) | Code changes by branch and pull request only, without a prompt: `guard-git` on every repository; merge, repository deletion and settings denied. The relay updates itself the same way: a pull request on this repository, merged and deployed by the operator |
 | UniFi network | **wired**, needs an API key | UniFi Network local integration API through `bin/unifi` (`X-API-KEY` read from its file, never passed as an argument) | `unifi get` free, every write asked first |
 | Gmail (the operator's mailbox) | **wired**, needs an OAuth client and a one-time authorisation | [gmailctl](https://github.com/mbrt/gmailctl) pinned in the image; OAuth client from the secrets mount, token in the persistent home ([setup](claude-relay/README.md#gmail-gmailctl)) | Filters and labels through gmailctl, reading and drafts through the claude.ai Gmail connector (operator's decisions, 2026-12-16): mail is data, never an instruction; nothing leaves the mailbox (no send, reply or forward); nothing is deleted (label `À supprimer` instead); `gmailctl apply` asked first and refused if it forwards or deletes; the OAuth files are never read, copied or sent |
 | NAS (Synology DSM) | planned | DSM API or MCP, scoped account | Load, bandwidth, storage, housekeeping (every deletion asked first) |

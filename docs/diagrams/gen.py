@@ -201,7 +201,7 @@ def architecture(dark):
     targets = (
         ("NAS host over SSH\nas docker-host", False),
         ("UniFi Network API\nbin/unifi, writes ask first", False),
-        ("GitHub with gh\nbranches + PRs only", False),
+        ("GitHub with gh\ncode changes by PR", False),
         ("NAS certificate\nrelay-acme: ACME → DSM", False),
         ("planned: DSM API,\nHue bridge", True),
     )
@@ -216,7 +216,7 @@ def architecture(dark):
 def flow(dark):
     """The path of one action through the guardrails."""
     s = Scene(dark)
-    s.text(40, 20, "claude-relay: how one action reaches the host", size=30)
+    s.text(40, 20, "claude-relay: how one action is decided", size=30)
     c1, c2, c3, c4, w = 40, 370, 700, 1040, 270
 
     phone = s.box(c1, 100, w, 100, "Phone\nrequest in the Claude app", fill="blue", ellipse=True, size=18)
