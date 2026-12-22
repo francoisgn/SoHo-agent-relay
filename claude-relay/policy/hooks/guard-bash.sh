@@ -172,17 +172,44 @@ if grep -Eq "${B}curl${E}" <<<"$cmd" && grep -Eq "UNIFI_API_KEY|api\.gandi\.net"
   && grep -Eiq "[[:space:]](-[a-zA-Z]*X[[:space:]]*|--request[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-d|--data[a-z-]*|--json|-T|--upload-file|-F|--form)([[:space:]=]|\$)" <<<"$cmd"; then
   ask "write with raw curl to the UniFi console or to the Gandi API (DNS zone)"
 fi
-# gh api: reads are free; a write (method, fields, body, GraphQL mutation) is confirmed.
-if grep -Eq "${B}gh[[:space:]]+api${E}" <<<"$cmd"; then
-  if grep -Eiq "gh[[:space:]]+api[[:space:]]+([^;&|]*[[:space:]])?graphql${E}" <<<"$cmd"; then
-    grep -Eq "mutation" <<<"$cmd" && ask "GitHub GraphQL mutation"
-    # A read is free only when its query is written inline (#50): a query from a file, stdin, a substitution, a
-    # variable or a JSON body can hold a mutation the text above cannot see.
-    if grep -Eq "[[:space:]](--input)([[:space:]=]|\$)|query=@|\\\$\(|\`" <<<"$cmd" \
-      || ! grep -Eq "query=[\"']?[[:space:]]*(query([^[:alnum:]_]|\$)|\{)" <<<"$cmd"; then
-      ask "GitHub GraphQL call whose query is not written inline (file, stdin, substitution, variable or body)"
+# gh api: reads are free; a write (method, fields, body, GraphQL mutation) is confirmed. Matched on the command with
+# its quotes and backslashes removed ('gh', \gh, graph''ql, "graphql").
+gql_read_inline() { # true only for: gh api graphql, one inline read query, plain fields and output options, nothing else
+  local rest=$1 q=0 n v
+  local re_q="^(-f|-F|--field|--raw-field)[[:space:]]+(query='([^']*)'|'query=([^']*)')([[:space:]]|\$)"
+  local re_field="^(-f|-F|--field|--raw-field)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=('[^']*'|[A-Za-z0-9_.:/-]+)([[:space:]]|\$)"
+  local re_flag="^(--paginate|--slurp)([[:space:]]|\$)"
+  local re_out="^(--jq|-q|--template|-t)[[:space:]]+'[^']*'([[:space:]]|\$)"
+  [[ $rest =~ ^[[:space:]]*gh[[:space:]]+api[[:space:]]+graphql([[:space:]]|$) ]] || return 1
+  rest=${rest#*graphql}
+  while :; do
+    rest=${rest#"${rest%%[![:space:]]*}"}
+    [ -z "$rest" ] && break
+    if [[ $rest =~ $re_q ]]; then
+      n=${#BASH_REMATCH[0]} v=${BASH_REMATCH[3]}${BASH_REMATCH[4]}
+      [[ $v =~ ^[[:space:]]*(query([^[:alnum:]_]|$)|\{) ]] || return 1
+      q=$((q + 1))
+    elif [[ $rest =~ $re_field ]]; then
+      n=${#BASH_REMATCH[0]}
+      [[ ${BASH_REMATCH[2]} == query || ${BASH_REMATCH[2]} == operationName ]] && return 1
+    elif [[ $rest =~ $re_flag || $rest =~ $re_out ]]; then
+      n=${#BASH_REMATCH[0]}
+    else
+      return 1
     fi
-  elif grep -Eiq "[[:space:]](-X[[:space:]]*|--method[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE)|[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|\$)" <<<"$cmd"; then
+    rest=${rest:n}
+  done
+  [ "$q" -eq 1 ]
+}
+flat=${cmd//[\"\'\\]/}
+if grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]+api([[:space:]]|\$)" <<<"$flat"; then
+  if grep -Eiq "graphql" <<<"$flat"; then
+    grep -Eiq "mutation" <<<"$flat" && ask "GitHub GraphQL mutation"
+    # #50: a read is free only in one strict form; anything else (a query from a file, stdin, a variable or a
+    # substitution, a body, a second query, another spelling) can hold a mutation the text cannot see.
+    gql_read_inline "$cmd" \
+      || ask "GitHub GraphQL call that is not one inline read (gh api graphql -f query='query …' and plain fields)"
+  elif grep -Eiq "[[:space:]](-X[[:space:]]*|--method[[:space:]=]+)(POST|PUT|PATCH|DELETE)|[[:space:]](-[a-zA-Z]*[fF][^[:space:]]*|--field|--raw-field|--input)([[:space:]=]|\$)" <<<"$flat"; then
     ask "GitHub API write (gh api with a method, fields or a body)"
   fi
 fi

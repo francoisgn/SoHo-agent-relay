@@ -192,6 +192,24 @@ ask	gh api GRAPHQL -F query=@/workspace/q.graphql
 allow	gh api graphql -f query='{ viewer { login } }'
 allow	gh api graphql -f 'query=query { viewer { login } }'
 allow	gh api graphql -f query='query($n:Int!){ repository(owner:"o",name:"r"){ issue(number:$n){ title } } }' -F n=3
+# #51 review: other spellings of the endpoint and of the fields, a second query field, a read prefix glued to more.
+ask	gh api /graphql -Fquery=@/workspace/q.graphql
+ask	gh api /graphql -fquery="$Q"
+ask	gh api "graphql" -fquery="$Q"
+ask	gh api https://api.github.com/graphql -fquery="$Q"
+ask	gh api graph''ql -fquery="$Q"
+ask	gh api graphql -f query="$Q" -f xquery='{'
+ask	gh api graphql -f query="$Q" -H 'X-Note: query={'
+ask	gh api graphql -f query="$Q" # query={
+ask	gh api graphql -f query='{ viewer { login } }' -f query="$Q"
+ask	gh api graphql -f query='query A{viewer{login}}'"$Q" -f operationName=B
+ask	gh api graphql -f query='{viewer{login}}' -f operationName=B
+ask	'gh' api graphql -F query=@/workspace/q.graphql
+ask	\gh api graphql -F query=@/workspace/q.graphql
+ask	gh api repos/o/r/issues/1/comments -fbody=x
+allow	gh api graphql -f query='<NL>  query { viewer { login } }<NL>'
+allow	gh api graphql --paginate -f query='query($endCursor:String){ viewer { repositories(first:100, after:$endCursor){ nodes { name } pageInfo { hasNextPage endCursor } } } }' --jq '.data.viewer.repositories.nodes[].name'
+allow	gh api repos/o/r/issues --jq '.[].title'
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions
