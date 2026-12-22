@@ -133,10 +133,11 @@ esac
 # as content (a raw field, or a private copy for --input), so what is checked is what gh sends.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-out=(api) method="" hmethod="" ep="" body=0 query="" input=""
+out=(api) method="" hmethod="" ep="" body=0 query="" input="" snap=0
 take() { # the value of an option: attached (rest of the word) or the next argument
   if [ -n "$1" ]; then val=$1; else i=$((i + 1)); val=${args[i]-}; fi
 }
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; } # Bash 3.2 (a Mac's) has no ${x,,}
 readfile() { # $1 = path or -, prints the content (read once)
   if [[ $1 == - ]]; then cat; else
     [ -r "$1" ] || usage "cannot read '$1'"
@@ -144,11 +145,17 @@ readfile() { # $1 = path or -, prints the content (read once)
   fi
 }
 field() { # $1 = f (raw) or F (typed), $2 = key=value; pushes the field to out
-  local k=${2%%=*} v=${2#*=}
+  local k=${2%%=*} v=${2#*=} f
   body=1
+  # gh ends a key at its first [ ] or = (pkg/cmd/api/fields.go, parseFields): query[, query] or [query] is the query.
+  if [[ $k != query && $k =~ (^|[][])query($|[][]) ]]; then ko "a query field written with brackets ('$k')"; fi
   if [[ $1 == F && $v == @* ]]; then
-    v=$(readfile "${v#@}")
-    out+=(--raw-field "$k=$v")
+    # Read once into a private snapshot that gh reads in turn: bytes unchanged (trailing newlines, NUL), and gh
+    # sends an @file value as it is, placeholders untouched (magicFieldValue, same file).
+    snap=$((snap + 1)) f=$tmp/field$snap
+    readfile "${v#@}" >"$f"
+    out+=(-F "$k=@$f")
+    v=$(cat -- "$f")
   elif [[ $k == query ]]; then
     # gh fills {owner} {repo} {branch} (and :owner…) inside a typed field: the checked query must reach gh as written.
     out+=(--raw-field "$k=$v")
@@ -159,7 +166,8 @@ field() { # $1 = f (raw) or F (typed), $2 = key=value; pushes the field to out
 }
 header() { # $1 = header; a method override is recorded (it can only add a write, never remove one)
   out+=(-H "$1")
-  local h=${1,,}
+  local h
+  h=$(lower "$1")
   h=${h// /}
   if [[ $h == x-http-method-override:* ]]; then hmethod=${1#*:}; fi
 }
@@ -183,7 +191,7 @@ for ((i = 1; i < ${#args[@]}; i++)); do
     --header) take ""; header "$val" ;;
     --hostname=* | --hostname)
       if [[ $a == --hostname=* ]]; then val=${a#--hostname=}; else take ""; fi
-      [[ ${val,,} == github.com ]] || ko "gh api to another host"
+      [[ $(lower "$val") == github.com ]] || ko "gh api to another host"
       out+=(--hostname "$val")
       ;;
     --jq | --template | --preview | --cache) take ""; out+=("$a" "$val") ;;
@@ -216,7 +224,7 @@ for ((i = 1; i < ${#args[@]}; i++)); do
       ;;
   esac
 done
-up() { local m=${1// /}; printf '%s' "${m^^}"; }
+up() { local m=${1// /}; printf '%s' "$m" | tr '[:lower:]' '[:upper:]'; }
 method=$(up "$method")
 hmethod=$(up "$hmethod")
 [ -n "$method" ] || { ((body)) && method=POST || method=GET; }
@@ -234,7 +242,7 @@ if [[ $p =~ ^[a-z][a-z0-9+.-]*: ]]; then
 fi
 shopt -u nocasematch
 p=${p#/}
-p=${p,,}
+p=$(lower "$p")
 # GraphQL takes no query string (the check reads the body only).
 [[ ${p%%\?*} =~ ^graphql/?$ && $p == *\?* ]] && ko "a GraphQL request with a query string"
 p=${p%%\?*}

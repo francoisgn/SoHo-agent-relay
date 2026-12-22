@@ -74,16 +74,27 @@ else
   printf '%sko%s   GH_CONFIG_DIR must be the pinned directory\n' "$r" "$n"
   fail=$((fail + 1))
 fi
-# A file is read once: what the check saw is what gh gets.
-printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
+# A file is read once into a private snapshot: gh gets the snapshot (bytes unchanged), not the caller's path.
+# shellcheck disable=SC2016 # the stub's own variables
+printf '#!/usr/bin/env bash\nfor a in "$@"; do case $a in *=@*) printf "RAN "; od -An -c "${a#*=@}" | tr -s " "; esac; done\n' >"$tmp/real-gh"
+printf 'hello\n' >"$tmp/body.txt"
 total=$((total + 1))
-out=$("$tmp/gh" api graphql -F query=@"$tmp/query.graphql" </dev/null 2>&1)
-if [[ $out == RAN* && $out != *@* && $out == *viewer* ]]; then
-  printf '%sok%s   run    file content passed, not the path\n' "$g" "$n"
+out=$("$tmp/gh" api repos/example/repo/issues/3/comments -F body=@"$tmp/body.txt" </dev/null 2>&1)
+if [[ $out == RAN*"h e l l o \\n"* ]]; then
+  printf '%sok%s   run    file snapshot passed, trailing newline kept\n' "$g" "$n"
 else
-  printf '%sko%s   the wrapper must pass the content it checked: %s\n' "$r" "$n" "$out"
+  printf '%sko%s   the snapshot must keep the file bytes: %s\n' "$r" "$n" "$out"
   fail=$((fail + 1))
 fi
+total=$((total + 1))
+out=$("$tmp/gh" api graphql -F query=@"$tmp/query.graphql" </dev/null 2>&1)
+if [[ $out == RAN* && $out == *"q u e r y"* ]]; then
+  printf '%sok%s   run    checked query file passed as its snapshot\n' "$g" "$n"
+else
+  printf '%sko%s   the wrapper must pass the snapshot it checked: %s\n' "$r" "$n" "$out"
+  fail=$((fail + 1))
+fi
+printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
 
 # git's credential helper (`!gh auth git-credential`) runs the wrapper with git as an ancestor: allowed there only.
 # The wrapper reads /proc (the relay's Linux container); on a Mac this case is skipped.

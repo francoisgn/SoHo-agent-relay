@@ -82,9 +82,9 @@ refuse	api user/keys -f key=x
 refuse	api user/gpg_keys -f armored_public_key=x
 refuse	api repos/example/repo/hooks -f name=web
 refuse	api -X PUT repos/example/repo/collaborators/someone
-refuse	api -X PUT repos/example/repo/branches/main/protection --input p.json
+refuse	api -X PUT repos/example/repo/branches/main/protection -f required_status_checks=x
 refuse	api -X DELETE repos/example/repo/branches/main/protection
-refuse	api repos/example/repo/rulesets --input r.json
+refuse	api repos/example/repo/rulesets -f name=x
 refuse	api -X PUT repos/example/repo/actions/secrets/X -f encrypted_value=x
 refuse	api repos/example/repo/actions/variables -f name=X -f value=y
 refuse	api -X PUT repos/example/repo/actions/permissions -F enabled=false
@@ -149,3 +149,9 @@ run	api -X POST repos/example/repo/issues -f title=x
 refuse	repo autolink -R example/repo create x y
 refuse	api graphql --input DUPLICATE_FILE
 refuse	api -X GET {owner} -f query=x
+# CodeRabbit on #48: gh ends a key at its first [ ] or = (pkg/cmd/api/fields.go): a bracketed query is the query.
+refuse	api graphql -f 'query[=mutation{mergePullRequest}'
+refuse	api graphql -F 'query]=mutation{mergePullRequest}'
+refuse	api graphql -f '[query]=x'
+refuse	api graphql -F 'query[=@MUTATION_FILE'
+run	api graphql -f query='query{viewer{login}}' -f 'vars[a]=1'
