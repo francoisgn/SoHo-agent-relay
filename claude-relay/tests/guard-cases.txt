@@ -243,6 +243,18 @@ allow	gmailctl test -f /workspace/gmail/config.jsonnet
 allow	gmailctl download -o /workspace/gmail/current.jsonnet
 allow	gmailctl export -f /workspace/gmail/apply.jsonnet
 allow	cat ~/.gmailctl/config.jsonnet
+# gcp-inbox-butler: its OAuth client and token (~/.config/inbox-butler) are read by the tool only.
+deny	cat ~/.config/inbox-butler/credentials.json
+deny	ls -la ~/.config/inbox-butler
+deny	cp $HOME/.config/inbox-butler/credentials.json /workspace/x.json
+deny	jq . /home/relay/.config//inbox-butler/credentials.json
+deny	cat ~/.config/inbox*/credentials.json
+deny	cat ~/.config/*/credentials.json
+deny	tar -czf /workspace/c.tgz -C ~/.config inbox-butler
+deny	cd ~/.config && cat inbox-butler/credentials.json
+allow	ls ~/.config/gh
+allow	cat /workspace/gcp-inbox-butler/README.md
+allow	grep -n inbox-butler /workspace/notes.md
 # gmailctl (operator's decision B, 2026-12-17): only a plain apply/edit/init asks. Reads and mentions in text are free;
 # unusual spellings are allowed by the hook (accepted limit, README « Gmail : couches de contrôle »).
 allow	gmailctl --help 2>&1 | head -30

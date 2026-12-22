@@ -41,11 +41,13 @@ JQ_MASK='
          elif type == "string" then mask else . end);
 '
 
-# Secrets held in files rather than in the environment: gmailctl's OAuth client secret and its user token. Printed
+# Secrets held in files rather than in the environment: the OAuth client secrets and user tokens of gmailctl and
+# gcp-inbox-butler. Printed
 # as a JSON array of strings (empty if none), only into jq's arguments.
 secret_values() {
   local f vals='[]' one
-  for f in "${RELAY_SECRETS_DIR:-/run/relay-secrets}/gmailctl_credentials" "$HOME/.gmailctl/token.json"; do
+  for f in "${RELAY_SECRETS_DIR:-/run/relay-secrets}/gmailctl_credentials" "$HOME/.gmailctl/token.json" \
+    "${RELAY_SECRETS_DIR:-/run/relay-secrets}/inbox_butler_credentials" "$HOME/.config/inbox-butler/token.json"; do
     [ -r "$f" ] || continue
     # Each file on its own: an unreadable one does not drop the others' values.
     one=$(jq -c '[.. | objects | (.client_secret?, .refresh_token?, .access_token?) | strings]' "$f" 2>/dev/null) || continue

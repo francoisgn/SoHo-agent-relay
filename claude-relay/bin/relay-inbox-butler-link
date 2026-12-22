@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Links gcp-inbox-butler's OAuth client into its config folder: ~/.config/inbox-butler/credentials.json -> the secret
+# (default /run/relay-secrets/inbox_butler_credentials), so a client pushed by set-secret.sh is used without a copy,
+# never as a file the relay could read. Same contract as relay-gmailctl-link: called by relay-loop at start,
+# idempotent and silent when done, never replaces a real file (warning on stderr), does nothing without the secret.
+# The user token (~/.config/inbox-butler/token.json, 600, written by `inbox-butler auth`, run by the operator) is not
+# touched.
+# Usage: relay-inbox-butler-link [secret file]
+set -uo pipefail
+
+secret=${1:-/run/relay-secrets/inbox_butler_credentials}
+[ -r "$secret" ] && [ -s "$secret" ] || exit 0
+dir=$HOME/.config/inbox-butler
+link=$dir/credentials.json
+if [ -L "$dir" ]; then
+  echo "warning: ~/.config/inbox-butler is a link, left as is (nothing linked into it)" >&2
+  exit 0
+fi
+if ! (umask 077 && mkdir -p "$dir") || ! chmod 700 "$dir"; then
+  echo "warning: could not create ~/.config/inbox-butler" >&2
+  exit 1
+fi
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+  echo "warning: ~/.config/inbox-butler/credentials.json is a regular file, left as is (remove it to use the secret)" >&2
+  exit 0
+fi
+if [ "$(readlink "$link" 2>/dev/null)" != "$secret" ]; then
+  ln -sfn "$secret" "$link" || {
+    echo "warning: could not link ~/.config/inbox-butler/credentials.json" >&2
+    exit 1
+  }
+fi
+exit 0

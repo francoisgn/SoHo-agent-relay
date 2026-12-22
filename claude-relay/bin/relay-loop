@@ -51,7 +51,7 @@ RELAY_SECRET_NAMES=""
 for f in /run/relay-secrets/*; do
   [ -f "$f" ] && [ -r "$f" ] && [ -s "$f" ] || continue
   n=${f##*/}
-  case "$n" in oauth_token | gh_token | gmailctl_credentials | *.new) continue ;; esac
+  case "$n" in oauth_token | gh_token | gmailctl_credentials | inbox_butler_credentials | *.new) continue ;; esac
   [[ $n =~ ^[a-z][a-z0-9_]*$ ]] || continue
   v=${n^^}
   # Jamais une variable déjà définie (PATH, HOME, RELAY_*…) : un fichier mal nommé ne la remplace pas.
@@ -68,6 +68,8 @@ export RELAY_SECRET_NAMES
 # Gmail (gmailctl): its OAuth client is the secret gmailctl_credentials (JSON, never an environment variable),
 # linked as ~/.gmailctl/credentials.json by relay-gmailctl-link (silent when done, tested in tests/test-mail.sh).
 while IFS= read -r line; do log "$line"; done < <(relay-gmailctl-link 2>&1)
+# gcp-inbox-butler: same contract, secret inbox_butler_credentials linked as ~/.config/inbox-butler/credentials.json.
+while IFS= read -r line; do log "$line"; done < <(relay-inbox-butler-link 2>&1)
 [ -z "${RELAY_GIT_NAME:-}" ] || git config --global user.name "$RELAY_GIT_NAME"
 [ -z "${RELAY_GIT_EMAIL:-}" ] || git config --global user.email "$RELAY_GIT_EMAIL"
 

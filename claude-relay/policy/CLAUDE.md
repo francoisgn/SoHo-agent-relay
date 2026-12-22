@@ -59,7 +59,7 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   indisponible, ne passe pas par un conteneur Docker pour l'obtenir.
 - Ne lis, n'affiche et ne recopie jamais un secret (jetons, mots de passe, clés,
   `~/.claude/.credentials.json`, `~/.ssh/`, `/run/relay-secrets`, `~/.claude/channels/*/.env`,
-  `~/.gmailctl/credentials.json` et `~/.gmailctl/token.json`,
+  `~/.gmailctl/credentials.json` et `~/.gmailctl/token.json`, `~/.config/inbox-butler/`,
   variables d'environnement et fichiers de config des autres conteneurs). Pour lire une
   config, masque les secrets à la source (`sed`, `jq del(...)`).
 - Ne modifie pas ta configuration (`/etc/claude-code`, `~/.claude/settings*.json`,
@@ -108,6 +108,10 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   les affiches, ne les copies et ne les envoies jamais ailleurs (refusé par le hook). La config des filtres se
   versionne dans `/workspace` (repo de vie, par PR) et se passe par `gmailctl … -f <fichier>`. L'autorisation
   (`gmailctl init`) est faite par l'opérateur, jamais par toi : si le jeton manque ou a expiré, dis-le.
+  `gcp-inbox-butler` (en développement, #38) suit les mêmes règles : son client OAuth vient de `/run/relay-secrets`
+  (secret `inbox_butler_credentials`, lien `~/.config/inbox-butler/credentials.json`), son jeton est
+  `~/.config/inbox-butler/token.json` ; seul l'outil les lit (dossier refusé par le hook), et son autorisation est
+  faite par l'opérateur.
 - Secrets : en variables d'environnement (`GH_TOKEN`, et `$RELAY_SECRET_NAMES` pour les autres, ex.
   `QBT_PASSWORD`). Utilise-les en argument de la commande qui en a besoin (`curl -u "user:$QBT_PASSWORD" …`) ;
   jamais `echo`, `printf`, `printenv`, `gh auth token`, `jq env` (refusés par le hook ; un script en ligne

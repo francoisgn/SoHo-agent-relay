@@ -202,6 +202,13 @@ if grep -Eq '\.gmailctl|\.gmail[^[:space:]/]*[][*?{}\\]|token\.json' <<<"$gm" \
   || grep -Eq "${H}/+\.[^/[:space:]]*[][*?{}\\\\]" <<<"$cmd"; then
   deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself; only ~/.gmailctl/<name>.jsonnet or .libsonnet may be named"
 fi
+# gcp-inbox-butler: its OAuth client (a link to /run/relay-secrets) and its user token live in ~/.config/inbox-butler.
+# Only the tool reads them. Refused: any mention of that folder, a glob right under .config (it could reach it), and
+# a command that names both `.config` and `inbox-butler` (`cd ~/.config && cat inbox-butler/…`, `tar -C ~/.config …`).
+if grep -Eq '\.config/+inbox-butler|\.config/+[^/[:space:]]*[][*?{}\\]' <<<"$cmd" \
+  || { grep -Eq '\.config([^A-Za-z0-9_.-]|$)' <<<"$cmd" && grep -Eq 'inbox-butler' <<<"$cmd"; }; then
+  deny "access to inbox-butler's OAuth client or token (~/.config/inbox-butler). Only the tool reads them"
+fi
 if { grep -Eq "${B}(grep|egrep|fgrep)[[:space:]]+([^;&|]*[[:space:]])?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive)" <<<"$cmd" \
   || grep -Eq "${B}(rg|ag|find)${E}" <<<"$cmd"; } \
   && grep -Eq "[[:space:]\"'=]${H}/?([[:space:]\"';&|)]|\$)" <<<"$cmd"; then
