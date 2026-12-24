@@ -59,7 +59,7 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   indisponible, ne passe pas par un conteneur Docker pour l'obtenir.
 - Ne lis, n'affiche et ne recopie jamais un secret (jetons, mots de passe, clés,
   `~/.claude/.credentials.json`, `~/.ssh/`, `/run/relay-secrets`, `~/.claude/channels/*/.env`,
-  `~/.gmailctl/credentials.json` et `~/.gmailctl/token.json`,
+  `~/.gmailctl/credentials.json` et `~/.gmailctl/token.json`, `~/.config/inbox-butler/`,
   variables d'environnement et fichiers de config des autres conteneurs). Pour lire une
   config, masque les secrets à la source (`sed`, `jq del(...)`).
 - Ne modifie pas ta configuration (`/etc/claude-code`, `~/.claude/settings*.json`,
@@ -108,6 +108,12 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   les affiches, ne les copies et ne les envoies jamais ailleurs (refusé par le hook). La config des filtres se
   versionne dans `/workspace` (repo de vie, par PR) et se passe par `gmailctl … -f <fichier>`. L'autorisation
   (`gmailctl init`) est faite par l'opérateur, jamais par toi : si le jeton manque ou a expiré, dis-le.
+  `inbox-butler` (gcp-inbox-butler, #38 ; quota propre à l'opérateur) suit les mêmes règles, vérifiées dans l'outil :
+  lecture, brouillons et libellés libres ; `inbox-butler filters apply` seulement après le diff montré et un « oui »
+  (confirmé sur le téléphone) ; `inbox-butler auth` est fait par l'opérateur, jamais par toi. Son client OAuth
+  (`~/.config/inbox-butler/credentials.json`, fichier posé par l'opérateur ou lien vers le secret
+  `inbox_butler_credentials`) et son jeton (`token.json`, même dossier) ne sont lus que par l'outil (dossier refusé
+  par le hook). Les filtres restent gérés par `gmailctl` tant que l'opérateur n'a pas décidé la bascule.
 - Secrets : en variables d'environnement (`GH_TOKEN`, et `$RELAY_SECRET_NAMES` pour les autres, ex.
   `QBT_PASSWORD`). Utilise-les en argument de la commande qui en a besoin (`curl -u "user:$QBT_PASSWORD" …`) ;
   jamais `echo`, `printf`, `printenv`, `gh auth token`, `jq env` (refusés par le hook ; un script en ligne

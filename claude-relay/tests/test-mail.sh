@@ -303,6 +303,53 @@ check "home .gmailctl is a link: nothing linked" none "$([ -e "$work/elsewhere/c
 check "  ...with a warning" yes "$([[ $out5 == *warning* ]] && echo yes || echo no)"
 check "no secret: nothing created, silent" "none" "$([ -e "$work/lhome2/.gmailctl" ] && echo created || echo none)$out4"
 
+# --- 4b. relay-inbox-butler-link (same contract as relay-gmailctl-link) ------------------------
+ib="$relay/bin/relay-inbox-butler-link"
+mkdir -p "$work/ibhome" "$work/ibsec"
+printf '{}' >"$work/ibsec/inbox_butler_credentials"
+ib1=$(HOME="$work/ibhome" bash "$ib" "$work/ibsec/inbox_butler_credentials" 2>&1) || ib1="rc!=0 $ib1"
+check "inbox-butler link created" "$work/ibsec/inbox_butler_credentials" "$(readlink "$work/ibhome/.config/inbox-butler/credentials.json" 2>/dev/null || echo none)"
+check "  ...silently" "" "$ib1"
+check "  ...folder mode 700" 700 "$(stat -c %a "$work/ibhome/.config/inbox-butler" 2>/dev/null || stat -f %Lp "$work/ibhome/.config/inbox-butler" 2>/dev/null)"
+ib2=$(HOME="$work/ibhome" bash "$ib" "$work/ibsec/inbox_butler_credentials" 2>&1) || ib2="rc!=0 $ib2"
+check "inbox-butler second run silent (idempotent)" "" "$ib2"
+rm -f "$work/ibhome/.config/inbox-butler/credentials.json"
+printf 'real' >"$work/ibhome/.config/inbox-butler/credentials.json"
+ib3=$(HOME="$work/ibhome" bash "$ib" "$work/ibsec/inbox_butler_credentials" 2>&1) || true
+check "inbox-butler: a real file is kept" real "$(cat "$work/ibhome/.config/inbox-butler/credentials.json" 2>/dev/null)"
+check "  ...with a warning" yes "$([[ $ib3 == *warning* ]] && echo yes || echo no)"
+mkdir -p "$work/ibhome3/.config" "$work/ibelsewhere"
+ln -s "$work/ibelsewhere" "$work/ibhome3/.config/inbox-butler"
+ib5=$(HOME="$work/ibhome3" bash "$ib" "$work/ibsec/inbox_butler_credentials" 2>&1) || true
+check "inbox-butler folder is a link: nothing linked" none "$([ -e "$work/ibelsewhere/credentials.json" ] || [ -L "$work/ibelsewhere/credentials.json" ] && echo linked || echo none)"
+check "  ...with a warning" yes "$([[ $ib5 == *warning* ]] && echo yes || echo no)"
+ib4=$(HOME="$work/ibhome2" bash "$ib" "$work/ibsec/missing" 2>&1) || ib4="rc!=0 $ib4"
+check "inbox-butler: no secret, nothing created, silent" "none" "$([ -e "$work/ibhome2/.config" ] && echo created || echo none)$ib4"
+check "relay-loop keeps inbox_butler_credentials out of the environment" yes "$(grep -q 'inbox_butler_credentials |' "$relay/bin/relay-loop" && echo yes || echo no)"
+check "relay-loop runs relay-inbox-butler-link" yes "$(grep -q 'relay-inbox-butler-link' "$relay/bin/relay-loop" && echo yes || echo no)"
+
+# --- 4c. inbox-butler wrapper (against a stub package, path rewritten in a copy) ----------------
+mkdir -p "$work/iblib/inbox_butler" "$work/ibcwd/inbox_butler"
+: >"$work/iblib/inbox_butler/__init__.py"
+: >"$work/ibcwd/inbox_butler/__init__.py"
+cat >"$work/iblib/inbox_butler/cli.py" <<'EOF'
+import os
+import sys
+
+
+def main():
+    env = [k for k in os.environ if k.startswith(("INBOX_BUTLER_", "XDG_CONFIG"))]
+    print("ran", *sys.argv[1:], "env=" + ",".join(env))
+    return 3
+EOF
+printf 'def main():\n    print("hijacked")\n' >"$work/ibcwd/inbox_butler/cli.py"
+sed "s#^lib=.*#lib=$work/iblib#; s#/usr/bin/python3#$(command -v python3)#" "$relay/bin/inbox-butler" >"$work/ibw"
+ibw() { (cd "$work/ibcwd" && INBOX_BUTLER_TOKEN=/x XDG_CONFIG_HOME=/y PYTHONPATH="$work/ibcwd" bash "$work/ibw" "$@" 2>/dev/null) || echo "rc=$?"; }
+check "inbox-butler: arguments, clean environment, exit code kept" "ran --json search a b env= rc=3" "$(ibw --json search 'a b' | tr '\n' ' ' | sed 's/ $//')"
+check "inbox-butler: --token refused" rc=2 "$(ibw --token /x search a)"
+check "inbox-butler: abbreviated --cli refused" rc=2 "$(ibw --cli=/x search a)"
+check "inbox-butler: --audit after --json refused" rc=2 "$(ibw --json --audit /dev/null search a)"
+
 # --- 5. log-action masks gmailctl's secrets ---------------------------------------------------
 fake_cs="cs-$((424242))&<\"'x" fake_rt="1//rt$((777777))" # built here: not credentials
 mkdir -p "$work/lsec" "$work/lh/.gmailctl" "$work/logs"
@@ -316,6 +363,15 @@ logged=$(cat "$work/logs/actions.jsonl" 2>/dev/null || true)
 check "log-action wrote the line" yes "$([ -n "$logged" ] && echo yes || echo no)"
 check "log-action masks the client secret (raw and XML-escaped)" no "$(grep -qF "cs-424242" <<<"$logged" && echo yes || echo no)"
 check "log-action masks the refresh token" no "$(grep -qF "rt777777" <<<"$logged" && echo yes || echo no)"
+ib_cs="ibcs-$((535353))" ib_rt="1//ibrt$((868686))" # built here: not credentials
+mkdir -p "$work/lh/.config/inbox-butler"
+jq -cn --arg s "$ib_cs" '{installed:{client_id:"id.apps.example",client_secret:$s}}' >"$work/lsec/inbox_butler_credentials"
+jq -cn --arg t "$ib_rt" '{refresh_token:$t}' >"$work/lh/.config/inbox-butler/token.json"
+: >"$work/logs/actions.jsonl"
+jq -cn --arg r "x $ib_cs y $ib_rt" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"x"},tool_response:$r}' \
+  | HOME="$work/lh" RELAY_SECRETS_DIR="$work/lsec" RELAY_LOG_DIR="$work/logs" bash "$relay/policy/hooks/log-action.sh" 2>/dev/null
+check "log-action masks inbox-butler's client secret" no "$(grep -qF 535353 "$work/logs/actions.jsonl" && echo yes || echo no)"
+check "log-action masks inbox-butler's refresh token" no "$(grep -qF 868686 "$work/logs/actions.jsonl" && echo yes || echo no)"
 fake_v="v$((31337))&\"<x" # an environment secret, XML-escaped in the output
 xml_v=$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/"/\&#34;/g' <<<"$fake_v")
 : >"$work/logs/actions.jsonl"

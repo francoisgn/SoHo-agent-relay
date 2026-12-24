@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# gcp-inbox-butler (Gmail: read, drafts, labels, filters as code; never sends, never deletes) from the pinned copy in
+# the image. The mail rules live in the tool itself (endpoint allowlist). This wrapper only fixes where it runs from:
+#   - isolated Python (-I): no PYTHONPATH, no module picked up from the current directory;
+#   - client, token and audit log at their default place (~/.config/inbox-butler): the INBOX_BUTLER_* and
+#     XDG_CONFIG_HOME variables are dropped, and only --json, -h and --help are accepted before the subcommand
+#     (--client, --token, --audit and their abbreviations are refused).
+set -euo pipefail
+
+lib=/usr/local/lib/inbox-butler
+
+for a in "$@"; do
+  case "$a" in
+    --json | -h | --help) ;;
+    -*)
+      echo "inbox-butler (relay): option '$a' is not accepted before the subcommand" >&2
+      exit 2
+      ;;
+    *) break ;;
+  esac
+done
+unset XDG_CONFIG_HOME "${!INBOX_BUTLER_@}"
+exec /usr/bin/python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv.pop(1))
+from inbox_butler.cli import main
+sys.exit(main())' "$lib" "$@"
