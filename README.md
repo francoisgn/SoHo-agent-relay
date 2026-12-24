@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/header.png" width="900" alt="SoHo-agent-relay banner: one large Clawd directing several smaller Clawds at work">
+  <img src="docs/assets/banner.png" width="900" alt="SoHo-agent-relay banner: one large Clawd directing several smaller Clawds at work">
 </p>
 
 <h1 align="center">SoHo-agent-relay</h1>
