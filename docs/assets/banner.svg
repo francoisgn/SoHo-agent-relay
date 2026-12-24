@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="t d">
   <title id="t">SoHo-agent-relay</title>
   <desc id="d">A big pixel mascot with a bow tie and a conductor's baton directs five smaller ones over dotted relay lines: NAS, network, git, certificate and audit log. A bubble asks "restart? [y] [n]" before acting.</desc>
-  <!-- README banner, hand-written. Rendered to header.png (2x) by docs/assets/src/render-visuals.sh.
+  <!-- README banner, hand-written. Rendered to banner.png (2x) by docs/assets/src/render-visuals.sh.
        The mascot, the icons and the palette are shared with social-preview.html: change both together.
        Font: JetBrains Mono (SIL OFL 1.1), latin subset embedded below so the render never depends on installed fonts. -->
   <defs>
