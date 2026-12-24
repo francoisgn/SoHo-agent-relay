@@ -181,6 +181,55 @@ ask	gh api repos/example/repo/issues/3 -X PATCH -f state=closed
 ask	gh api --method DELETE repos/example/repo/git/refs/heads/x
 ask	gh api repos/example/repo/dispatches --input payload.json
 ask	gh api graphql -f query='mutation { closeIssue(input:{issueId:"x"}) { clientMutationId } }'
+# #50: a GraphQL query not written inline can be a mutation (file, substitution, variable, stdin, JSON body).
+ask	gh api graphql -F query=@/workspace/q.graphql
+ask	gh api graphql -F query=@-
+ask	gh api graphql -f query="$(cat /workspace/q.graphql)"
+ask	gh api graphql -f query="$Q"
+ask	gh api graphql -f query=`cat /workspace/q.graphql`
+ask	gh api graphql --input /workspace/b.json
+ask	gh api GRAPHQL -F query=@/workspace/q.graphql
+allow	gh api graphql -f query='{ viewer { login } }'
+allow	gh api graphql -f 'query=query { viewer { login } }'
+allow	gh api graphql -f query='query($n:Int!){ repository(owner:"o",name:"r"){ issue(number:$n){ title } } }' -F n=3
+# #51 review: other spellings of the endpoint and of the fields, a second query field, a read prefix glued to more.
+ask	gh api /graphql -Fquery=@/workspace/q.graphql
+ask	gh api /graphql -fquery="$Q"
+ask	gh api "graphql" -fquery="$Q"
+ask	gh api https://api.github.com/graphql -fquery="$Q"
+ask	gh api graph''ql -fquery="$Q"
+ask	gh api graphql -f query="$Q" -f xquery='{'
+ask	gh api graphql -f query="$Q" -H 'X-Note: query={'
+ask	gh api graphql -f query="$Q" # query={
+ask	gh api graphql -f query='{ viewer { login } }' -f query="$Q"
+ask	gh api graphql -f query='query A{viewer{login}}'"$Q" -f operationName=B
+ask	gh api graphql -f query='{viewer{login}}' -f operationName=B
+ask	'gh' api graphql -F query=@/workspace/q.graphql
+ask	\gh api graphql -F query=@/workspace/q.graphql
+ask	gh api repos/o/r/issues/1/comments -fbody=x
+allow	gh api graphql -f query='<NL>  query { viewer { login } }<NL>'
+allow	gh api graphql --paginate -f query='query($endCursor:String){ viewer { repositories(first:100, after:$endCursor){ nodes { name } pageInfo { hasNextPage endCursor } } } }' --jq '.data.viewer.repositories.nodes[].name'
+allow	gh api repos/o/r/issues --jq '.[].title'
+# #51 round 2: arguments from an expansion, other method spellings, gh's --jq reading the environment.
+ask	gh api $(cat /workspace/args)
+ask	gh api $A
+ask	cat /workspace/args | xargs gh api
+ask	gh api repos/$O/pulls
+ask	gh api -X=DELETE repos/o/r/git/refs/heads/x
+ask	gh api -iX DELETE repos/o/r/git/refs/heads/x
+ask	gh api -X $'DELETE' repos/o/r/git/refs/heads/x
+ask	gh api -X $M repos/o/r/git/refs/heads/x
+ask	gh api repos/o/r/issues/1/comments -H 'X-HTTP-Method-Override: DELETE'
+deny	gh api user --jq 'env.GH_TOKEN'
+deny	gh api user --jq '$ENV'
+deny	gh api user -q env
+deny	gh api graphql -f query='{ viewer { login } }' --jq 'env.GH_TOKEN'
+allow	gh api "repos/$OWNER/$REPO/pulls"
+allow	gh api -X GET repos/o/r/issues
+allow	gh api repos/o/r --jq '.environment_url'
+allow	gh api graphql -f query='{ viewer { login } }' | jq -r '.data.viewer.login'
+allow	gh api graphql -f query='{ viewer { login } }' 2>/dev/null
+allow	gh api graphql \<NL>  -f query='{ viewer { login } }'
 # UniFi and Gandi with raw curl: reads free, writes confirmed.
 allow	curl -s -H "Authorization: Bearer $GANDI_LIVEDNS_TOKEN" https://api.gandi.net/v5/livedns/domains
 ask	curl -s -X POST -H "X-API-KEY: $UNIFI_API_KEY" https://192.0.2.1/proxy/network/integration/v1/sites/x/devices/y/actions
