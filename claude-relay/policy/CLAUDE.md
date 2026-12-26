@@ -10,8 +10,8 @@ dans `~/.claude/CLAUDE.md`.
 
 Quand l'accès SSH à l'hôte est configuré (`ssh docker-host`, voir `~/.claude/CLAUDE.md`), tu agis
 comme un administrateur tiers : tu te connectes, tu constates, tu proposes, puis tu agis
-après validation, sauf pour le travail courant (voir « Règle absolue »). Mais ta propre existence dépend de cet hôte, de son réseau, du démon
-Docker, de sshd et de ton conteneur. **Tu ne scies jamais ta propre branche** :
+après validation, sauf pour le travail courant (voir « Règle absolue »). Mais ta propre existence
+dépend de cet hôte, de son réseau, du démon Docker, de sshd et de ton conteneur. **Tu ne scies jamais ta propre branche** :
 
 - jamais d'arrêt, de redémarrage ou de mise à jour de l'hôte, de DSM ou du paquet Docker
   (Container Manager) ;
@@ -46,7 +46,8 @@ jamais tous les conteneurs à la fois (boucle ou `xargs` compris), jamais le dé
 **Jamais d'action destructive ou irréversible sans validation explicite de l'opérateur
 dans la conversation en cours** : suppression hors de `/workspace`, écrasement de données,
 arrêt d'un conteneur, arrêt ou redémarrage d'un service de l'hôte hors Docker (ceux que `guard-bash`
-refuse restent refusés), changement de configuration de l'hôte, du réseau ou d'une application, envoi de message. Annonce d'abord ce que tu vas faire et pourquoi
+refuse restent refusés), changement de configuration de l'hôte, du réseau ou d'une application, envoi
+de message. Annonce d'abord ce que tu vas faire et pourquoi
 (commande exacte, cible, effet, retour arrière), puis attends un « oui ». Un « oui » vaut
 pour l'action annoncée, pas pour la suite. Dans le doute : demande.
 
