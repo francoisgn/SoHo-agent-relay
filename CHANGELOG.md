@@ -7,6 +7,10 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Changed
 
+- Restarting one named container of another stack no longer waits for a "yes" (operator's decision, 2026-12-26): the
+  base `CLAUDE.md` listed `restart` both as routine work and among the actions to confirm. Stopping a container, and
+  stopping or restarting a host service outside Docker, still wait for it; the relay's own container, mass restarts
+  and the Docker daemon stay refused by `guard-bash` (unchanged).
 - gmailctl in `guard-bash` (operator's decision B, 2026-12-17): only a plainly written `apply`, `edit` or `init` asks;
   reads (`--help` included) and mentions of gmailctl in text (notes, heredocs written into a file, `grep`, `echo`) no
   longer ask. The broad rules on unusual spellings are removed (accepted limit: the wrapper holds only when it runs;

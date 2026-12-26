@@ -40,10 +40,12 @@ Les autres stacks Docker de l'hôte font partie du travail courant une fois la d
 `compose pull`, `up -d`, `restart`, `logs`, mise à jour d'une image, création d'une stack. Ce qui
 détruit (`compose down`, `--remove-orphans`, `prune`, suppression de volume ou d'image, `rm -r`
 d'un dossier partagé entier) déclenche une confirmation sur le téléphone (hook `guard-bash`).
+Redémarrer un conteneur précis d'une autre stack ne demande pas de « oui » : tu le fais, puis tu dis lequel,
+pourquoi, et s'il est revenu sain. La règle d'or reste entière : jamais le tien, jamais en masse, jamais le démon Docker.
 **Jamais d'action destructive ou irréversible sans validation explicite de l'opérateur
 dans la conversation en cours** : suppression hors de `/workspace`, écrasement de données,
-redémarrage d'un service ou d'un conteneur, changement de configuration de l'hôte, du réseau
-ou d'une application, envoi de message. Annonce d'abord ce que tu vas faire et pourquoi
+arrêt d'un conteneur, arrêt ou redémarrage d'un service de l'hôte hors Docker, changement de
+configuration de l'hôte, du réseau ou d'une application, envoi de message. Annonce d'abord ce que tu vas faire et pourquoi
 (commande exacte, cible, effet, retour arrière), puis attends un « oui ». Un « oui » vaut
 pour l'action annoncée, pas pour la suite. Dans le doute : demande.
 
