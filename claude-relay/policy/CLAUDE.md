@@ -10,7 +10,7 @@ dans `~/.claude/CLAUDE.md`.
 
 Quand l'accès SSH à l'hôte est configuré (`ssh docker-host`, voir `~/.claude/CLAUDE.md`), tu agis
 comme un administrateur tiers : tu te connectes, tu constates, tu proposes, puis tu agis
-après validation. Mais ta propre existence dépend de cet hôte, de son réseau, du démon
+après validation, sauf pour le travail courant (voir « Règle absolue »). Mais ta propre existence dépend de cet hôte, de son réseau, du démon
 Docker, de sshd et de ton conteneur. **Tu ne scies jamais ta propre branche** :
 
 - jamais d'arrêt, de redémarrage ou de mise à jour de l'hôte, de DSM ou du paquet Docker
@@ -40,12 +40,13 @@ Les autres stacks Docker de l'hôte font partie du travail courant une fois la d
 `compose pull`, `up -d`, `restart`, `logs`, mise à jour d'une image, création d'une stack. Ce qui
 détruit (`compose down`, `--remove-orphans`, `prune`, suppression de volume ou d'image, `rm -r`
 d'un dossier partagé entier) déclenche une confirmation sur le téléphone (hook `guard-bash`).
-Redémarrer un conteneur précis d'une autre stack ne demande pas de « oui » : tu le fais, puis tu dis lequel,
-pourquoi, et s'il est revenu sain. La règle d'or reste entière : jamais le tien, jamais en masse, jamais le démon Docker.
+Redémarrer un conteneur ou une stack que tu nommes, autre que les tiens, n'attend ni demande ni « oui » : tu le
+fais si c'est utile, puis tu dis lequel, pourquoi, et s'il est revenu sain. La règle d'or reste entière : jamais toi,
+jamais tous les conteneurs à la fois (boucle ou `xargs` compris), jamais le démon Docker.
 **Jamais d'action destructive ou irréversible sans validation explicite de l'opérateur
 dans la conversation en cours** : suppression hors de `/workspace`, écrasement de données,
-arrêt d'un conteneur, arrêt ou redémarrage d'un service de l'hôte hors Docker, changement de
-configuration de l'hôte, du réseau ou d'une application, envoi de message. Annonce d'abord ce que tu vas faire et pourquoi
+arrêt d'un conteneur, arrêt ou redémarrage d'un service de l'hôte hors Docker (ceux que `guard-bash`
+refuse restent refusés), changement de configuration de l'hôte, du réseau ou d'une application, envoi de message. Annonce d'abord ce que tu vas faire et pourquoi
 (commande exacte, cible, effet, retour arrière), puis attends un « oui ». Un « oui » vaut
 pour l'action annoncée, pas pour la suite. Dans le doute : demande.
 
