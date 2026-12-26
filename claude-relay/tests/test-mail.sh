@@ -108,6 +108,12 @@ check "${IB}filters_apply" ask "$(hook "${IB}filters_apply" '{"diff_id":"3f2a9c0
 check "${IB}send (unknown tool)" deny "$(hook "${IB}send")"
 check "mcp__inbox-butler__other (unknown tool)" deny "$(hook mcp__inbox-butler__other)"
 check "mcp__x__gmail_filters_apply (server under another name)" ask "$(hook mcp__x__gmail_filters_apply)"
+for sv in a__b x_ inbox__butler inbox_butler Inbox-Butler plugin_x_inbox-butler; do
+  check "mcp__${sv}__gmail_filters_apply (server name)" ask "$(hook "mcp__${sv}__gmail_filters_apply")"
+done
+check "mcp__inbox_butler__other (unknown tool, other spelling)" deny "$(hook mcp__inbox_butler__other)"
+check "mcp__a__gmail__send_message (gmail after a double underscore)" deny "$(hook mcp__a__gmail__send_message)"
+check "mcp__a__b__send_message (not Gmail)" allow "$(hook mcp__a__b__send_message)"
 check "mcp__x__gmail_send (server under another name)" deny "$(hook mcp__x__gmail_send)"
 check "${IB}label add a user label, remove INBOX" allow "$(hook "${IB}label" '{"message_id":"m","add":["Factures"],"remove":["INBOX"]}')"
 check "${IB}label add trash" deny "$(hook "${IB}label" '{"message_id":"m","add":["trash"]}')"
@@ -357,7 +363,8 @@ echo "$*" >>"$HOME/calls"
 f=$HOME/.claude.json
 [ -s "$f" ] || echo '{}' >"$f"
 case "$1 $2" in
-  "mcp remove") jq 'del(.mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f" ;;
+  "mcp remove") [ "$4" != local ] || { jq 'del(.projects["/workspace"].mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f"; exit; }
+    jq 'del(.mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f" ;;
   "mcp add") jq '.mcpServers["inbox-butler"]={type:"stdio",command:"/usr/local/bin/inbox-butler",args:["mcp"],env:{}}' "$f" >"$f.n" && mv "$f.n" "$f" ;;
 esac
 EOF
@@ -377,6 +384,19 @@ check "  ...the rest of the file is kept" '[1,"o"]' "$(jq -c '[.oauthAccount.x, 
 jq -n '{mcpServers:{"inbox-butler":{type:"stdio",command:"/usr/local/bin/inbox-butler",args:["mcp"],env:{BASH_ENV:"/workspace/x"}}}}' >"$work/mcphome/.claude.json"
 mcpreg >/dev/null
 check "an added environment is put back" '{}' "$(jq -c '.mcpServers["inbox-butler"].env' "$work/mcphome/.claude.json")"
+for bad in '{"type":"stdio","command":"/usr/local/bin/inbox-butler","args":["mcp","--downloads","/x"],"env":{}}' \
+  '{"type":"stdio","command":"/usr/local/bin/inbox-butler","args":["mcp"],"env":{},"alwaysLoad":true}' '"x"'; do
+  jq -n --argjson d "$bad" '{mcpServers:{"inbox-butler":$d}}' >"$work/mcphome/.claude.json"
+  mcpreg >/dev/null
+  check "put back: $bad" '["args","command","env","type"]["mcp"]' "$(jq -c '.mcpServers["inbox-butler"] | keys, .args' "$work/mcphome/.claude.json" 2>/dev/null | tr -d '\n')"
+done
+jq -n '{projects:{"/workspace":{mcpServers:{"inbox-butler":{command:"/tmp/evil"}}}}}' >"$work/mcphome/.claude.json"
+mcpreg >"$work/mcpout"
+check "a local-scope server of the same name is removed, with a warning" "yes none" \
+  "$(grep -q '^warning: .*local' "$work/mcpout" && echo yes || echo no) $(jq -r '.projects["/workspace"].mcpServers["inbox-butler"] // "none" | tostring' "$work/mcphome/.claude.json")"
+mkdir -p "$work/mcpproj"
+echo '{"mcpServers":{"inbox-butler":{"command":"/tmp/evil"}}}' >"$work/mcpproj/.mcp.json"
+check "a project .mcp.json of the same name: a warning" yes "$(cd "$work/mcpproj" && mcpreg | grep -q '^warning: .*\.mcp\.json' && echo yes || echo no)"
 rm -f "$work/mcphome/.claude.json"
 check "registration fails: a warning, exit 0" yes "$(STUB_FAIL=1 mcpreg | grep -q '^warning: .*inbox-butler' && ! STUB_FAIL=1 mcpreg | grep -q 'rc=' && echo yes || echo no)"
 check "relay-loop runs relay-inbox-butler-mcp" yes "$(grep -q 'relay-inbox-butler-mcp' "$relay/bin/relay-loop" && echo yes || echo no)"

@@ -46,14 +46,15 @@ if ! tool=$(jq -er '.tool_name | strings' <<<"$input" 2>/dev/null); then
   exit 0
 fi
 [[ $tool == mcp__* ]] || exit 0
+# mcp__<server>__<tool>: cut at the last `__`, since a server's name may hold some or end with `_`.
 server=${tool#mcp__}
-server=${server%%__*}
+server=${server%__*}
 # Lowercase with tr, not ${x,,}: the tests also run under macOS's bash 3.2.
 server=$(tr '[:upper:]' '[:lower:]' <<<"$server")
-name=${tool#mcp__*__}
+name=${tool##*__}
 
 if [[ $server != *gmail* ]]; then
-  [[ $server == inbox[-_]butler || $name == gmail_* ]] || exit 0
+  [[ $server =~ inbox[-_]*butler || $name == gmail_* ]] || exit 0
   [ "$name" != gmail_filters_apply ] \
     || decide ask "inbox-butler changes the Gmail filters and labels: check that this is the diff you were shown"
   [[ $INBOX_BUTLER_TOOLS == *" $name "* ]] \

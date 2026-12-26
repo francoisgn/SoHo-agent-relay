@@ -2,7 +2,8 @@
 # Registers gcp-inbox-butler's MCP server (stdio, no port) for every session of the relay: user scope, in
 # ~/.claude.json, through `claude mcp`. Called by relay-loop before Claude starts. Idempotent and silent when the
 # definition is already the expected one; any other definition under that name (command, arguments, environment) is
-# put back. A failure is a warning: the relay starts without the server.
+# put back. Claude Code prefers a server of the same name in local scope (this folder) or in the folder's .mcp.json:
+# the first is removed, the second is reported. A failure is a warning: the relay starts without the server.
 # Without the operator's OAuth token the server starts, and its tools answer that `inbox-butler auth` is needed.
 # The tools are guarded by policy/hooks/guard-mail.sh; filters_apply is confirmed on the phone.
 set -uo pipefail
@@ -11,21 +12,40 @@ name=inbox-butler
 cmd=/usr/local/bin/inbox-butler
 conf=$HOME/.claude.json
 
+claude_mcp() { # `claude mcp …`, quiet, one minute at most so that a hang never blocks the relay's start
+  local t=()
+  ! command -v timeout >/dev/null 2>&1 || t=(timeout 60)
+  ${t[@]+"${t[@]}"} claude mcp "$@" >/dev/null 2>&1 </dev/null
+}
+local_server() { jq -e --arg n "$name" 'any(.projects[]?; .mcpServers[$n]? != null)' "$conf" >/dev/null 2>&1; }
+
 registered() { # -> expected | other | none
   [ -s "$conf" ] || { echo none; return; }
   jq -r --arg n "$name" --arg c "$cmd" '.mcpServers[$n] as $s
     | if $s == null then "none"
+      elif ($s | type) != "object" then "other"
       elif ($s.type // "stdio") == "stdio" and $s.command == $c and $s.args == ["mcp"]
            and (($s.env // {}) == {}) and (($s | keys) - ["type", "command", "args", "env"] == []) then "expected"
       else "other" end' "$conf" 2>/dev/null || echo none
 }
 
+if local_server; then
+  claude_mcp remove --scope local "$name" || true
+  if local_server; then
+    echo "warning: a local-scope inbox-butler MCP server remains in ~/.claude.json and replaces the relay's in its folder"
+  else
+    echo "warning: a local-scope inbox-butler MCP server was removed"
+  fi
+fi
+if [ -e .mcp.json ] && jq -e --arg n "$name" '.mcpServers[$n] != null' .mcp.json >/dev/null 2>&1; then
+  echo "warning: $PWD/.mcp.json defines another inbox-butler MCP server: remove it"
+fi
 now=$(registered)
 [ "$now" != expected ] || exit 0
 if [ "$now" = other ]; then
   echo "warning: the inbox-butler MCP server had another definition, put back"
-  claude mcp remove --scope user "$name" >/dev/null 2>&1 </dev/null || true
+  claude_mcp remove --scope user "$name" || true
 fi
-claude mcp add --scope user "$name" -- "$cmd" mcp >/dev/null 2>&1 </dev/null || true
+claude_mcp add --scope user "$name" -- "$cmd" mcp || true
 [ "$(registered)" = expected ] || echo "warning: the inbox-butler MCP server could not be registered (claude mcp add)"
 exit 0

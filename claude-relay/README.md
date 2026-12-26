@@ -137,6 +137,11 @@ Comment c'est tenu :
 | Permis | lecture (`search_threads`, `get_thread`, `get_message`, `list_labels`, `get_draft`, `list_drafts`, `download_gmail_attachment`), brouillons (`create_draft`, `update_draft`), libellés (`label_*`, `unlabel_*`, `update_*_labels`, `create_label`, `update_label`) | `diff`, `test`, `export`, `download`, `debug`, `version` sans confirmation ; `apply` et `init` confirmés |
 | Pas de contournement | — | le wrapper n'accepte que des sous-commandes et options connues, sous leur forme exacte (options courtes combinées et valeurs collées refusées), et applique exactement le fichier vérifié ; il refuse une config qui lit un autre fichier (`importstr`, `importbin`, import hors de son dossier, chemin avec `..` ou passant par un lien) pour toute sous-commande qui l'évalue ; `gmailctl edit` refusé (il applique sans contrôle) ; `guard-bash` (contrôle textuel de la ligne, décision B de l'opérateur du 17/12/2026) fait confirmer `gmailctl apply`, `edit` et `init` écrits simplement en position de commande (aussi après `cd …;`, `&&`, `X=1`, `sh -c '…'`, sous-commande entre guillemets) et refuse le chemin littéral du vrai binaire ; lectures et mentions dans du texte (notes, heredoc écrit dans un fichier, `grep`, `echo`) libres ; **limite acceptée** : une écriture inhabituelle (variable, affectation de `PATH`, glob, autre chemin vers un binaire) n'est pas reconnue, et les refus du wrapper ne tiennent que si le wrapper s'exécute (voir « Couches de contrôle ») ; une config dont le chemin absolu (dossier compris) contient une espace ou un caractère de contrôle est refusée par le wrapper : imports et `-f` compris, elle n'est pas utilisable |
 
+Le serveur MCP d'inbox-butler (`mcp__inbox-butler__gmail_*`, déclaré au démarrage) suit les mêmes règles : l'outil
+lui-même refuse envoi, transfert, corbeille et spam ; `guard-mail` ne laisse passer que ses 13 outils connus et fait
+confirmer `gmail_filters_apply` (reconnu aussi au nom de l'outil si le serveur est déclaré sous un autre nom). Effet
+de bord voulu : les outils `gmail_*` d'un autre connecteur sont refusés.
+
 Le wrapper évalue la config par le vrai gmailctl (`gmailctl export`, le XML de filtres de Gmail) avant d'appliquer :
 une fonction jsonnet qui produit un `forward` est vue. Un export qui échoue refuse aussi. `diff`, `test`, `export` et
 `debug` restent sans confirmation parce que le wrapper refuse d'abord toute config qui lirait un autre fichier que ses
@@ -181,8 +186,8 @@ tant qu'au moins une couche dure la couvre.
 | # | Couche | Où | Ce qu'elle tient | Nature |
 |---|---|---|---|---|
 | 1 | Scopes OAuth | Google (client `gmail-ctl-nas`, connecteur claude.ai) | gmailctl : filtres et libellés seulement ; ni lecture, ni envoi, ni suppression de message, ni transfert automatique | dure |
-| 2 | Règles gérées | `policy/managed-settings.json` (lecture seule, au-dessus de tout réglage) | connecteur : `deny` envoi, réponse, transfert, corbeille, spam ; `allow` libellés (`label_*`, `unlabel_*`, `update_message_labels`) ; `ask` `gmailctl apply/edit/init` ; `Read`/`Edit` refusés sur `~/.gmailctl/credentials.json` et `token.json` | dure pour les outils MCP ; préfixe de commande pour Bash |
-| 3 | `guard-mail` | `policy/hooks/guard-mail.sh` (`PreToolUse`, `mcp__.*`) | liste blanche des outils d'un serveur « gmail » (un outil nouveau est refusé) ; libellés `TRASH` et `SPAM` refusés | dure pour les outils MCP |
+| 2 | Règles gérées | `policy/managed-settings.json` (lecture seule, au-dessus de tout réglage) | connecteur : `deny` envoi, réponse, transfert, corbeille, spam ; `allow` libellés (`label_*`, `unlabel_*`, `update_message_labels`) ; `ask` `gmailctl apply/edit/init` et `mcp__inbox-butler__gmail_filters_apply` ; `Read`/`Edit` refusés sur `~/.gmailctl/credentials.json` et `token.json` | dure pour les outils MCP ; préfixe de commande pour Bash |
+| 3 | `guard-mail` | `policy/hooks/guard-mail.sh` (`PreToolUse`, `mcp__.*`) | liste blanche des outils d'un serveur « gmail » (un outil nouveau est refusé) et d'inbox-butler (`gmail_filters_apply` confirmé) ; libellés `TRASH` et `SPAM` refusés | dure pour les outils MCP |
 | 4 | Wrapper | `bin/gmailctl` → `/usr/local/lib/gmailctl/gmailctl` | sous-commandes et options connues ; config qui lit un autre fichier refusée ; `apply` refusé si un filtre transfère ou supprime (vérifié sur l'export du vrai gmailctl) ; `edit` refusé | dure **si** le wrapper s'exécute |
 | 5 | Image | dossier du vrai binaire en `0711`, root | aucun glob ne trouve le binaire ; il faut écrire son chemin | aide, pas une frontière (même utilisateur) |
 | 6 | `guard-bash` | `policy/hooks/guard-bash.sh` (`PreToolUse`, Bash) | demande l'accord pour `apply/edit/init` écrits simplement ; refuse le chemin littéral du vrai binaire et les fichiers OAuth | texte : contournable par une écriture inhabituelle |
@@ -294,7 +299,7 @@ en jetons) :
   `--no-verify`, dans tous les repos ; `guard-bash.sh` refuse aussi ce qui afficherait un jeton (`$GH_TOKEN`,
   `printenv`, `gh auth token`…).
 - `guard-mail.sh` (PreToolUse, outils MCP) : liste blanche pour Gmail (lecture, brouillons, libellés sans `TRASH`
-  ni `SPAM`), refus si l'entrée est illisible ; rien ne sort de la boîte, rien n'y est supprimé (décisions du
+  ni `SPAM`) et pour inbox-butler, dont `gmail_filters_apply` est confirmé ; refus si l'entrée est illisible ; rien ne sort de la boîte, rien n'y est supprimé (décisions du
   2026-12-16). Le wrapper `gmailctl` tient les mêmes règles pour les filtres.
 - `log-action.sh` (PostToolUse) : chaque action en JSONL, secrets masqués.
 - Demandes d'approbation sur le téléphone (Remote Control les relaie).
