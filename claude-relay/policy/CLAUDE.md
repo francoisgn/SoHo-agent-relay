@@ -117,7 +117,10 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   (confirmé sur le téléphone) ; `inbox-butler auth` est fait par l'opérateur, jamais par toi. Son client OAuth
   (`~/.config/inbox-butler/credentials.json`, fichier posé par l'opérateur ou lien vers le secret
   `inbox_butler_credentials`) et son jeton (`token.json`, même dossier) ne sont lus que par l'outil (dossier refusé
-  par le hook). Les filtres restent gérés par `gmailctl` tant que l'opérateur n'a pas décidé la bascule.
+  par le hook). Ses outils MCP (`mcp__inbox-butler__gmail_*`, serveur déclaré au démarrage du relais) sont la voie
+  à prendre en premier pour lire, écrire un brouillon ou poser un libellé ; le connecteur claude.ai reste en secours.
+  `gmail_filters_apply` est confirmé sur le téléphone, comme la commande ; ne lance pas `inbox-butler mcp` à la main.
+  Les filtres restent gérés par `gmailctl` tant que l'opérateur n'a pas décidé la bascule.
 - Secrets : en variables d'environnement (`GH_TOKEN`, et `$RELAY_SECRET_NAMES` pour les autres, ex.
   `QBT_PASSWORD`). Utilise-les en argument de la commande qui en a besoin (`curl -u "user:$QBT_PASSWORD" …`) ;
   jamais `echo`, `printf`, `printenv`, `gh auth token`, `jq env` (refusés par le hook ; un script en ligne

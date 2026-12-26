@@ -313,6 +313,10 @@ ask	inbox-butler filters apply --diff-id 3f2a9c01b7de
 ask	cd /workspace/gmail && inbox-butler --json filters apply --config f.json --diff-id 3f2a9c01b7de
 ask	/usr/local/bin/inbox-butler auth --paste
 ask	X=1 inbox-butler auth
+ask	inbox-butler mcp < /workspace/calls.jsonl
+ask	printf '%s' "$J" | inbox-butler --json mcp
+allow	claude mcp list
+allow	grep -n 'inbox-butler mcp' README.md
 # gmailctl (operator's decision B, 2026-12-17): only a plain apply/edit/init asks. Reads and mentions in text are free;
 # unusual spellings are allowed by the hook (accepted limit, README « Gmail : couches de contrôle »).
 allow	gmailctl --help 2>&1 | head -30

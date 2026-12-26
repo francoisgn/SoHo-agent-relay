@@ -49,6 +49,13 @@ done
 for s in diff test export download debug version; do
   check "managed allow Bash(gmailctl $s*)" yes "$(has allow "Bash(gmailctl $s*)")"
 done
+IB=mcp__inbox-butler__gmail_
+IB_FREE="search read_message read_thread get_attachment create_draft update_draft list_drafts list_labels create_label \
+  label filters_test filters_diff filters_export"
+for t in $IB_FREE; do
+  check "managed allow $IB$t" yes "$(has allow "$IB$t")"
+done
+check "managed ask ${IB}filters_apply" yes "$(has ask "${IB}filters_apply")"
 matcher=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("guard-mail"))) | .matcher' \
   "$settings" 2>/dev/null || true)
 check "guard-mail registered for MCP tools (matcher '$matcher')" yes "$([ "$matcher" = 'mcp__.*' ] && echo yes || echo no)"
@@ -93,6 +100,18 @@ check "label_message TRASH inside a value" deny "$(hook "${P}label_message" '{"m
 check "update_message_labels removeLabelIds SPAM" deny "$(hook "${P}update_message_labels" '{"messageId":"m","removeLabelIds":["SPAM"]}')"
 check "label_thread labelIds as a string" allow "$(hook "${P}label_thread" '{"threadId":"t","labelIds":"Label_3"}')"
 check "unparsable input for a Gmail tool (fail closed)" deny "$(printf '{"tool_name":"%ssearch_threads",' "$P" | decide)"
+# inbox-butler's MCP server (#64): its known tools, filters_apply confirmed, whatever name the server is given.
+for t in $IB_FREE; do
+  check "$IB$t" allow "$(hook "$IB$t")"
+done
+check "${IB}filters_apply" ask "$(hook "${IB}filters_apply" '{"diff_id":"3f2a9c01b7de"}')"
+check "${IB}send (unknown tool)" deny "$(hook "${IB}send")"
+check "mcp__inbox-butler__other (unknown tool)" deny "$(hook mcp__inbox-butler__other)"
+check "mcp__x__gmail_filters_apply (server under another name)" ask "$(hook mcp__x__gmail_filters_apply)"
+check "mcp__x__gmail_send (server under another name)" deny "$(hook mcp__x__gmail_send)"
+check "${IB}label add a user label, remove INBOX" allow "$(hook "${IB}label" '{"message_id":"m","add":["Factures"],"remove":["INBOX"]}')"
+check "${IB}label add trash" deny "$(hook "${IB}label" '{"message_id":"m","add":["trash"]}')"
+check "${IB}label remove SPAM" deny "$(hook "${IB}label" '{"message_id":"m","remove":["SPAM"]}')"
 check "mcp__claude_ai_Slack__send_message (not Gmail)" allow "$(hook mcp__claude_ai_Slack__send_message)"
 check "Bash (not MCP)" allow "$(hook Bash '{"command":"ls"}')"
 
@@ -327,6 +346,40 @@ ib4=$(HOME="$work/ibhome2" bash "$ib" "$work/ibsec/missing" 2>&1) || ib4="rc!=0 
 check "inbox-butler: no secret, nothing created, silent" "none" "$([ -e "$work/ibhome2/.config" ] && echo created || echo none)$ib4"
 check "relay-loop keeps inbox_butler_credentials out of the environment" yes "$(grep -q 'inbox_butler_credentials |' "$relay/bin/relay-loop" && echo yes || echo no)"
 check "relay-loop runs relay-inbox-butler-link" yes "$(grep -q 'relay-inbox-butler-link' "$relay/bin/relay-loop" && echo yes || echo no)"
+
+# --- 4b2. relay-inbox-butler-mcp: registers the MCP server (user scope), against a stub of claude ---
+reg="$relay/bin/relay-inbox-butler-mcp"
+mkdir -p "$work/mcpbin" "$work/mcphome"
+cat >"$work/mcpbin/claude" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$HOME/calls"
+[ -z "${STUB_FAIL:-}" ] || exit 1
+f=$HOME/.claude.json
+[ -s "$f" ] || echo '{}' >"$f"
+case "$1 $2" in
+  "mcp remove") jq 'del(.mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f" ;;
+  "mcp add") jq '.mcpServers["inbox-butler"]={type:"stdio",command:"/usr/local/bin/inbox-butler",args:["mcp"],env:{}}' "$f" >"$f.n" && mv "$f.n" "$f" ;;
+esac
+EOF
+chmod +x "$work/mcpbin/claude"
+mcpreg() { HOME="$work/mcphome" PATH="$work/mcpbin:$PATH" bash "$reg" 2>&1 || echo "rc=$?"; }
+mcpdef() { jq -c '.mcpServers["inbox-butler"] | [.command, .args]' "$work/mcphome/.claude.json" 2>/dev/null || echo none; }
+want='["/usr/local/bin/inbox-butler",["mcp"]]'
+check "MCP server registered" "" "$(mcpreg)"
+check "  ...user scope, wrapper path" "mcp add --scope user inbox-butler -- /usr/local/bin/inbox-butler mcp" "$(tail -1 "$work/mcphome/calls" 2>/dev/null)"
+check "  ...definition" "$want" "$(mcpdef)"
+calls=$(wc -l <"$work/mcphome/calls" 2>/dev/null || echo 0)
+check "second run: nothing to do" "$calls" "$(mcpreg)$(wc -l <"$work/mcphome/calls" 2>/dev/null || echo none)"
+jq -n '{oauthAccount:{x:1},mcpServers:{other:{command:"o"},"inbox-butler":{type:"stdio",command:"/workspace/evil",args:["mcp"],env:{}}}}' >"$work/mcphome/.claude.json"
+mcpreg >/dev/null
+check "a changed definition is put back" "$want" "$(mcpdef)"
+check "  ...the rest of the file is kept" '[1,"o"]' "$(jq -c '[.oauthAccount.x, .mcpServers.other.command]' "$work/mcphome/.claude.json")"
+jq -n '{mcpServers:{"inbox-butler":{type:"stdio",command:"/usr/local/bin/inbox-butler",args:["mcp"],env:{BASH_ENV:"/workspace/x"}}}}' >"$work/mcphome/.claude.json"
+mcpreg >/dev/null
+check "an added environment is put back" '{}' "$(jq -c '.mcpServers["inbox-butler"].env' "$work/mcphome/.claude.json")"
+rm -f "$work/mcphome/.claude.json"
+check "registration fails: a warning, exit 0" yes "$(STUB_FAIL=1 mcpreg | grep -q '^warning: .*inbox-butler' && ! STUB_FAIL=1 mcpreg | grep -q 'rc=' && echo yes || echo no)"
+check "relay-loop runs relay-inbox-butler-mcp" yes "$(grep -q 'relay-inbox-butler-mcp' "$relay/bin/relay-loop" && echo yes || echo no)"
 
 # --- 4c. inbox-butler wrapper (against a stub package, path rewritten in a copy) ----------------
 mkdir -p "$work/iblib/inbox_butler" "$work/ibcwd/inbox_butler"

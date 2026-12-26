@@ -18,6 +18,9 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- inbox-butler's MCP server in the relay (#64): registered at start for every session (`bin/relay-inbox-butler-mcp`,
+  user scope, idempotent, a changed definition is put back). `guard-mail` lets through its known tools only and asks
+  for `gmail_filters_apply`, also when the server has another name; `guard-bash` asks for `inbox-butler mcp`.
 - jsonnet in the image (#41): go-jsonnet 0.22.0 (release archive, SHA-256 checked) behind a wrapper that accepts only
   `jsonnet <file.jsonnet>` and `--version`, so the gmailctl config can be evaluated for gcp-inbox-butler
   (`jsonnet ~/.gmailctl/config.jsonnet > /tmp/gmailctl.json`). The import check of the gmailctl wrapper moves to
