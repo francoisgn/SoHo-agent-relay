@@ -16,11 +16,11 @@ KEEP=${RELAY_LOG_KEEP:-5}                 # actions.jsonl.1 … .5
 JQ_MASK='
   def sensitive: test("(?i)(pass(wd|word)?|pwd|secret|token|api[_-]?key|apikey|authorization|cookie|credential)");
   # Values of the secrets the relay holds, whatever their shape: environment (names in RELAY_SECRET_NAMES, set by
-  # relay-loop) and $extra (read from secret files by secret_values), each also XML-escaped,
+  # relay-loop) and $extra (arrays read from secret files by secret_values), each also XML-escaped,
   # URL-encoded and JSON-escaped.
   def xmlesc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\""; "&#34;") | gsub("\u0027"; "&#39;");
   def byvalue:
-    ([(((($ENV.RELAY_SECRET_NAMES // "") | split(" ")) + ["GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"])[] | $ENV[.] // empty), $extra[]]
+    ([(((($ENV.RELAY_SECRET_NAMES // "") | split(" ")) + ["GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"])[] | $ENV[.] // empty), $extra[][]]
      | map(select(type == "string" and length >= 6) | (., xmlesc, @uri, (tojson | .[1:-1]))) | unique | sort_by(-length)) as $vals
     | reduce $vals[] as $v (.; split($v) | join("***"));
   def mask:
@@ -41,21 +41,18 @@ JQ_MASK='
          elif type == "string" then mask else . end);
 '
 
-# Secrets held in files rather than in the environment: the OAuth client secrets and user tokens of gmailctl (removed, files may remain) and
-# gcp-inbox-butler, the rclone remote of bin/drive. Printed
-# as a JSON array of strings (empty if none), only into jq's arguments.
+# Secrets held in files rather than in the environment: the OAuth client secrets and user tokens of gmailctl (removed, files
+# may remain) and gcp-inbox-butler, the rclone remote of bin/drive. Prints one JSON array of strings per document read; read by
+# jq from a file descriptor, never as an argument (`ps` shows arguments). A file that cannot be read drops only its own values.
 secret_values() {
-  local f vals='[]' one
+  local f
   for f in "${RELAY_SECRETS_DIR:-/run/relay-secrets}/gmailctl_credentials" "$HOME/.gmailctl/token.json" \
     "${RELAY_SECRETS_DIR:-/run/relay-secrets}/inbox_butler_credentials" "$HOME/.config/inbox-butler/token.json" \
     "${RELAY_SECRETS_DIR:-/run/relay-secrets}/drive_remote"; do
     [ -r "$f" ] || continue
-    # Each file on its own: an unreadable one does not drop the others' values.
     # drive_remote (rclone) holds its token as JSON inside a string.
-    one=$(jq -c '[(., (.token? | strings | fromjson?)) | .. | objects | (.client_secret?, .refresh_token?, .access_token?) | strings]' "$f" 2>/dev/null) || continue
-    vals=$(jq -cn --argjson a "$vals" --argjson b "$one" '$a + $b' 2>/dev/null) || vals='[]'
+    jq -c '[(., (.token? | strings | fromjson?)) | .. | objects | (.client_secret?, .refresh_token?, .access_token?) | strings]' "$f" 2>/dev/null
   done
-  printf '%s\n' "$vals"
 }
 
 rotate() {
@@ -70,7 +67,7 @@ rotate() {
 main() {
   local input line size
   input=$(cat)
-  line=$(jq -c --arg ts "$(date -u +%FT%TZ)" --argjson extra "$(secret_values)" "$JQ_MASK"'{
+  line=$(jq -c --arg ts "$(date -u +%FT%TZ)" --slurpfile extra <(secret_values) "$JQ_MASK"'{
       ts: $ts,
       session: .session_id,
       event: .hook_event_name,

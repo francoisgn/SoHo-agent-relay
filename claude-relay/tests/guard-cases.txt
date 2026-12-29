@@ -587,3 +587,6 @@ ask	echo a\ #"<NL>cat > n <<'EOF'<NL>"; inbox-butler auth<NL>EOF
 ask	cat <<'EOF' > >(bash)<NL>inbox-butler auth<NL>EOF
 ask	cat > n <<'EOF' | bash<NL>inbox-butler auth<NL>EOF
 ask	bash <<EOF<NL>cat > n <<'X'<NL>EOF<NL>inbox-butler auth<NL>X
+# CodeRabbit on #74: a delimiter inside a quoted file name is not the heredoc's.
+ask	cat > "<<'X'|" <<'EOF'<NL>text<NL>EOF<NL>inbox-butler filters apply --diff-id 1
+ask	cat > '<<"X"' <<'EOF'<NL>text<NL>EOF<NL>inbox-butler filters apply --diff-id 1

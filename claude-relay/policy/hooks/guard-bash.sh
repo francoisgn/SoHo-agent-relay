@@ -315,12 +315,12 @@ CP0="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:spac
 # The body of a heredoc with a quoted delimiter written into a file by cat or tee (`cat > notes.md <<'EOF'`) is text,
 # never run: left out of this check. A heredoc piped, substituted or given to anything else (a shell, python…) is read.
 # Only in one strict form: the whole line is `cat > file <<'EOF'` (or `cat <<'EOF' > file`, `tee file <<'EOF'`), alone or after
-# plain commands, and every line before it is plain too (no quote, comment, substitution or other heredoc). At the first line
-# that is anything else, nothing more is left out.
+# plain commands, a quoted file name holding no `<`, and every line before it is plain too (no quote, comment, substitution or
+# other heredoc). At the first line that is anything else, nothing more is left out.
 gmt=$(awk '
   BEGIN {
     plain = "[A-Za-z0-9_.\/=:,~ &;|-]*"
-    file = "(\"[^\"$`\\\\]*\"|\047[^\047]*\047|[A-Za-z0-9_.\/~-]+)"
+    file = "(\"[^\"$`\\\\<]*\"|\047[^\047<]*\047|[A-Za-z0-9_.\/~-]+)"
     eof = "<<-?[ ]*[\"\047][A-Za-z_][A-Za-z0-9_]*[\"\047]"
     out = "[ ]*>>?[ ]*" file
     form = "^(" plain "(&&|;))?[ ]*(cat" out "[ ]*" eof "|cat[ ]*" eof out "|tee([ ]+-a)?[ ]+" file "[ ]*" eof ")[ ]*$"
