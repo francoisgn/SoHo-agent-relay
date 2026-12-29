@@ -294,14 +294,18 @@ sont toujours refusés à la lecture. Dans cet ordre :
 - **Raccourcis** ignorés : ils peuvent mener hors du dossier.
 - 🟠 **Le dossier racine n'est pas une frontière de sécurité** : le jeton ouvre tout le Drive. La limite est tenue par le
   wrapper, `guard-bash` et la politique. Un secret sans `root_folder_id` est refusé.
+- 🟠 **Le secret est caché aux commandes, pas à un programme** : `drive` et le relais tournent sous le même utilisateur, qui
+  possède le fichier. Les garde-fous refusent les commandes qui l'afficheraient (`cat`, `ps e`, `/proc/…/environ`) ; un script écrit
+  exprès pourrait le lire, comme les autres secrets du relais.
 - Limite : `guard-bash` lit le texte de la commande et confirme tout ce qui contient `drive put`, même une simple mention.
   Un appel qui ne l'écrit pas (variable, script enregistré) n'est pas confirmé. Il reste borné par le wrapper : un fichier nouveau, de `/workspace`, dans un dossier existant.
 
-Mise en service (sur le Mac, qui a déjà un remote rclone `<remote>` limité au dossier par `root_folder_id`) :
+Mise en service (sur le Mac, qui a déjà un remote rclone `<remote>` limité au dossier par `root_folder_id`, avec
+ses propres `client_id` et `client_secret`, et déjà autorisé : un champ vide est refusé) :
 
 ```sh
 # table local/secrets.map, une ligne (conf rclone chiffrée : le mot de passe vient du trousseau)
-drive_remote  cmd:rclone config dump --password-command 'security find-generic-password -s <service> -w' | jq -c '."<remote>"'
+drive_remote  cmd:rclone config dump --password-command 'security find-generic-password -s <service> -w' | jq -c '."<remote>" // empty'
 ```
 
 ```sh
@@ -310,7 +314,7 @@ ssh -t <hôte> 'sudo docker exec claude-relay drive ls'    # la racine du dossie
 ```
 
 Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config reconnect <remote>:` sur le Mac, puis
-`set-secret.sh`. Révoquer l'accès dans le compte Google coupe **tous** les outils du même projet Google Cloud
+`scripts/set-secret.sh --all`. Révoquer l'accès dans le compte Google coupe **tous** les outils du même projet Google Cloud
 (`inbox-butler` et le rclone du Mac compris, s'ils le partagent).
 
 ### Dropbox (#36)
@@ -331,17 +335,19 @@ Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config r
 - 🟠 **Écrasement, limite connue** : rclone envoie toujours en mode `overwrite`
   ([source](https://github.com/rclone/rclone/blob/v1.76.1/backend/dropbox/dropbox.go), `Update`). Le refus vient de deux
   contrôles avant l'envoi : la liste du dossier, puis `--ignore-existing`. Un fichier créé par quelqu'un d'autre au même
-  chemin **pendant** l'envoi serait remplacé ; Dropbox en garde l'ancienne version
+  chemin **après ces contrôles**, pendant l'envoi, serait remplacé ; Dropbox en garde l'ancienne version
   ([30 jours ou plus selon l'offre](https://help.dropbox.com/delete-restore/recover-older-versions)).
 - 🟠 **Les dossiers autorisés ne sont pas une frontière de sécurité** : le jeton ouvre tout le Dropbox, et le droit d'écrire
   (`files.content.write`) permet aussi de supprimer. La limite est tenue par le wrapper, `guard-bash` et la politique.
 - Même limite que Drive : `guard-bash` confirme tout texte qui contient `dropbox put` ; un appel qui ne l'écrit pas (variable,
-  script enregistré) n'est pas confirmé, mais reste borné par le wrapper.
+  script enregistré) n'est pas confirmé, mais reste borné par le wrapper. Le secret aussi est caché aux commandes, pas à un
+  programme écrit exprès pour le lire.
 
 Mise en service, sur le Mac :
 
 1. [App Console](https://www.dropbox.com/developers/apps/create) : *Scoped access*, *Full Dropbox*. Si un seul dossier dédié
-   suffit, *App folder* est plus sûr : Dropbox limite alors lui-même le jeton à ce dossier, d'où partent les chemins. Onglet *Permissions* : `files.metadata.read`, `files.content.read`, `files.content.write` ;
+   suffit, *App folder* est plus sûr : Dropbox limite alors lui-même le jeton à ce dossier, d'où partent les chemins.
+   Onglet *Permissions* : `files.metadata.read`, `files.content.read`, `files.content.write` ;
    décocher tout le reste de ce qui peut l'être, `sharing.*` compris ([droit requis par appel](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone)).
 2. Ne pas passer par `rclone config` : il demande aussi `sharing.write` et `files.metadata.write`, inutiles ici. Ouvrir
    `https://www.dropbox.com/oauth2/authorize?client_id=<App key>&response_type=code&token_access_type=offline`, accepter,
@@ -352,7 +358,7 @@ Mise en service, sur le Mac :
    read -r app_key; read -rs code
    printf 'user = "%s:%s"\ndata = "grant_type=authorization_code&code=%s"\n' "$app_key" \
      "$(security find-generic-password -a claude-relay -s claude-relay-dropbox-app -w)" "$code" \
-     | curl -sS -K - https://api.dropboxapi.com/oauth2/token | jq -r .refresh_token | pbcopy
+     | curl -sS -K - https://api.dropboxapi.com/oauth2/token | jq -r '.refresh_token // empty' | pbcopy
    security add-generic-password -U -a claude-relay -s claude-relay-dropbox-token -w   # coller, à l'invite
    ```
 
@@ -361,7 +367,7 @@ Mise en service, sur le Mac :
 4. Vérifier : `ssh -t <hôte> 'sudo docker exec claude-relay dropbox ls <un dossier autorisé>'`.
 
 Code de sortie 4 : autorisation expirée, révoquée ou permission manquante ; le wrapper n'essaie pas de nouveau. Refaire
-l'étape 2, puis `set-secret.sh`. Pour révoquer : Dropbox, *Paramètres*, *Applications connectées*.
+l'étape 2, puis `scripts/set-secret.sh --all`. Pour révoquer : Dropbox, *Paramètres*, *Applications connectées*.
 
 Une fois en service, la convention provisoire de #36 (`/workspace/outbox/dropbox/` et son `MANIFEST.md`, relevés par un agent
 du Mac) prend fin : vider l'outbox, puis ne plus l'utiliser.

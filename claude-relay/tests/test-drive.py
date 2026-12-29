@@ -4,6 +4,7 @@ answers from a small tree. Every refusal must leave no copy behind."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -238,6 +239,34 @@ class Repository(unittest.TestCase):
             self.assertIn("a ***", log)
             for v in (cs, rt, at):
                 self.assertNotIn(v, log)
+
+    def log(self, d, response, **env):
+        event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {}, "tool_response": response}
+        subprocess.run(["bash", str(RELAY / "policy/hooks/log-action.sh")], input=json.dumps(event), text=True, check=True,
+                       env=os.environ | {"RELAY_SECRETS_DIR": d, "RELAY_LOG_DIR": d, "HOME": d} | env)  # fmt: skip
+        return Path(d, "actions.jsonl").read_text()
+
+    def test_log_passes_no_secret_as_an_argument(self):
+        with tempfile.TemporaryDirectory() as t:
+            cs = "dcs" + "4" * 9
+            for name in ("drive_remote", "inbox_butler_credentials"):
+                Path(t, name).write_text(json.dumps({"client_secret": cs + name[0]}))
+            stub = Path(t, "bin", "jq")
+            stub.parent.mkdir()
+            stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >>"{t}/args"\nexec "{shutil.which("jq")}" "$@"\n')
+            stub.chmod(0o755)
+            log = self.log(t, f"x {cs}d {cs}i", PATH=f"{stub.parent}:{os.environ['PATH']}")
+            self.assertIn("x *** ***", log)
+            self.assertIn("session_id", Path(t, "args").read_text())
+            self.assertNotIn(cs, Path(t, "args").read_text())
+
+    def test_log_keeps_the_other_masks(self):
+        cs = "ibs" + "5" * 9
+        for content in ("{}\n{}", "", "{bad", '{"client_secret": 3}'):
+            with self.subTest(content), tempfile.TemporaryDirectory() as t:
+                Path(t, "inbox_butler_credentials").write_text(json.dumps({"installed": {"client_secret": cs}}))
+                Path(t, "drive_remote").write_text(content)
+                self.assertIn("x ***", self.log(t, f"x {cs}"))
 
     def connector(self, tool, raw=None, **tool_input):
         event = raw or json.dumps({"tool_name": tool, "tool_input": tool_input})

@@ -42,6 +42,8 @@ check "jsonnet (wrapper)" "v$2" jsonnet --version
 check "no gmailctl" "" sh -c '! command -v gmailctl && test ! -e /usr/local/lib/gmailctl'
 check "acme.sh" "$3" env HOME=/tmp /opt/acme.sh/acme.sh --version
 check "rclone (binary)" "rclone v$4" env -i /usr/local/lib/rclone/rclone version --config ""
+check "rclone hides its environment" "hidden" sh -c 'sleep 4 | MARK=zz /usr/local/lib/rclone/rclone rcat --config "" /tmp/x &
+  sleep 2; p=$(pgrep -x rclone) && ! cat "/proc/$p/environ" 2>/dev/null && echo hidden'
 check "drive (wrapper)" "drive_remote" sh -c '! drive ls'
 check "dropbox (wrapper)" "dropbox_remote" sh -c '! dropbox ls'
 check "gh (binary)" "gh version" env HOME=/tmp /usr/local/lib/gh/gh --version

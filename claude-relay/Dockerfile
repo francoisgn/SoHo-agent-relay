@@ -92,6 +92,9 @@ RUN curl -fsSL -o /tmp/jsonnet.tar.gz \
 # the wrappers bin/drive and bin/dropbox (list, read, download, store a new file).
 RUN install -d -m 0711 /usr/local/lib/rclone
 COPY --from=rclone /usr/local/bin/rclone /usr/local/lib/rclone/rclone
+# Execute only (0111): the kernel then hides the process from its own user, so neither ps nor /proc shows the relay the Drive
+# token that bin/drive passes in the environment.
+RUN chmod 0111 /usr/local/lib/rclone/rclone
 
 # gcp-inbox-butler: standard-library Python, root-owned in /usr/local/lib/inbox-butler; `inbox-butler` on the PATH is
 # the wrapper bin/inbox-butler. Its OAuth client and token live in the persistent home (~/.config/inbox-butler). The
