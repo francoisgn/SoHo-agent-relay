@@ -12,7 +12,7 @@ printf '#!/usr/bin/env bash\necho RAN "$@"\n' >"$tmp/real-gh"
 mkdir "$tmp/conf"
 chmod +x "$tmp/real-gh"
 sed -e "s#^REAL=/usr/local/lib/gh/gh\$#REAL=$tmp/real-gh#" -e "s#^CONF=/usr/local/lib/gh-config\$#CONF=$tmp/conf#" \
-  "$here/../bin/gh" >"$tmp/gh"
+  -e "s#^MERGE=/usr/local/bin/relay-gh-merge\$#MERGE=$tmp/merge#" "$here/../bin/gh" >"$tmp/gh"
 grep -q "^REAL=$tmp/real-gh\$" "$tmp/gh" || { echo "ko   the wrapper has no REAL=/usr/local/lib/gh/gh line"; exit 1; }
 chmod +x "$tmp/gh"
 printf 'mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\n' >"$tmp/mutation.graphql"
@@ -21,6 +21,9 @@ printf '{"query":"mutation{mergePullRequest}","query":"query{__typename}"}\n' >"
 printf '{"query":"query{viewer{login}}"}\n' >"$tmp/object.json"
 printf '[{"query":"mutation{mergePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}]\n' >"$tmp/array.json"
 printf '{"query":"mutation{m\\u0065rgePullRequest(input:{pullRequestId:\\"x\\"}){clientMutationId}}"}\n' >"$tmp/escaped.json"
+
+# `gh pr merge` goes to relay-gh-merge (tested in test-gh-merge.py), with its arguments, never to the real gh.
+printf 'import sys\nprint("MERGE", *sys.argv[1:])\n' >"$tmp/merge"
 
 fail=0 total=0
 check() { # expected, label, then the arguments
@@ -48,6 +51,19 @@ while IFS=$'\t' read -r expected line; do
   eval "args=($line)"
   check "$expected" "$line" "${args[@]}"
 done <"$here/gh-wrapper-cases.txt"
+
+for spec in "MERGE 3 -R example/repo --match-head-commit abc|pr merge 3 -R example/repo --match-head-commit abc" \
+  "MERGE 3 --admin|pr merge 3 --admin" "MERGE|pr merge"; do
+  total=$((total + 1))
+  read -r -a words <<<"${spec#*|}"
+  out=$("$tmp/gh" "${words[@]}" </dev/null 2>&1) || true
+  if [ "$out" = "${spec%%|*}" ]; then
+    printf '%sok%s   merge  %s\n' "$g" "$n" "${spec#*|}"
+  else
+    printf '%sko%s   gh %s must go to relay-gh-merge as it is: %s\n' "$r" "$n" "${spec#*|}" "$out"
+    fail=$((fail + 1))
+  fi
+done
 
 # stdin is read once and checked: a mutation sent on stdin is refused.
 total=$((total + 1))

@@ -108,8 +108,13 @@ deny	env -u FOO
 # gh: the managed deny rules, whatever the spelling of the command.
 allow	gh pr view 3 && gh pr checks 3
 allow	gh release list
-deny	/usr/bin/gh pr merge 3 --squash
-deny	bash -c 'gh pr merge 3'
+# Merges are decided by the gh wrapper (bin/relay-gh-merge, #60), not by this hook.
+allow	gh pr merge 3 -R example/repo --match-head-commit 0123456789abcdef0123456789abcdef01234567
+deny	/usr/bin/gh repo delete example/repo
+deny	gh pr merge 3 -R example/repo --admin
+deny	bash -c 'gh pr merge 3 --squash --auto'
+deny	ssh docker-host 'gh pr merge 3 -R example/repo'
+deny	bash -c 'gh repo edit example/repo'
 deny	command gh repo delete owner/repo --yes
 deny	exec gh secret list
 # SSH keys and client configuration of the relay.
@@ -170,7 +175,7 @@ deny	cd /workspace/SoHo-agent-relay/claude-relay && scripts/deploy.sh
 deny	bash /workspace/SoHo-agent-relay/claude-relay/scripts/deploy.sh --no-up
 deny	cd /workspace/SoHo-agent-relay/claude-relay && ./scripts/grant-host-ssh.sh
 deny	X=1 gh secret list
-deny	env X=1 gh pr merge 3
+deny	env X=1 gh secret set A
 # GitHub API: reads free, writes confirmed.
 allow	gh api repos/example/repo/pulls
 allow	gh api repos/example/repo/pulls --jq '.[].title'

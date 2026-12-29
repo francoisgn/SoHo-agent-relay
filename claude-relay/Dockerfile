@@ -43,7 +43,7 @@ RUN echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io \
  && rm -rf /var/lib/apt/lists/* /etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io
 
 # gh: the real binary moves to /usr/local/lib/gh (0711, as jsonnet); `gh` on the PATH is the wrapper
-# bin/gh (#47), which refuses what stays with the operator (merge, repository settings, keys, secrets, workflows,
+# bin/gh (#47), which refuses what stays with the operator (repository settings, keys, secrets, workflows,
 # aliases, extensions) from the final arguments, whatever the spelling of the command line. gh's configuration is a
 # root-owned read-only directory (no alias the relay could write), set by the wrapper.
 RUN install -d -m 0711 /usr/local/lib/gh \

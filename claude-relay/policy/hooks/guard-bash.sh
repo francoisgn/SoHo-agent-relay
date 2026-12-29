@@ -237,8 +237,13 @@ if grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]+api([[:space:]]|\$)" <<<"$flat"; t
   fi
 fi
 # Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'` or `command gh …`.
-if grep -Eq "${B}gh[[:space:]]+(pr[[:space:]]+merge|repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
-  deny "merging, repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
+# Merges: `gh pr merge` is decided by the wrapper (bin/relay-gh-merge, #60), which refuses these too; not on another host.
+if grep -Eq "${B}gh[[:space:]]+pr[[:space:]]+merge${E}[^;&|]*--(admin|auto)" <<<"$cmd" \
+  || { grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "${B}gh[[:space:]]+pr[[:space:]]+merge${E}" <<<"$cmd"; }; then
+  deny "a merge around the checks, or from another host. Use gh pr merge <n> -R <owner>/<repo> --match-head-commit <sha>"
+fi
+if grep -Eq "${B}gh[[:space:]]+(repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
+  deny "repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
 fi
 # SSH keys and client config (managed rules deny Read/Edit of ~/.ssh, but not `cat`, `grep -r` or a `..` path).
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then
