@@ -507,7 +507,6 @@ allow	cat .github/workflows/ci.yml
 allow	drive ls -R Invoices
 allow	drive cat Invoices/notes.txt
 allow	drive get Invoices/a.pdf /workspace/a.pdf
-allow	echo "use drive put later" > notes.md
 allow	ls /workspace/drive
 ask	drive put /workspace/a.pdf Invoices
 ask	cd /workspace && drive put a.pdf Invoices
@@ -520,3 +519,43 @@ deny	/usr/local/lib/rclone/rclone purge kb:
 deny	cd /usr/local/lib/rclone && ./rclone config dump
 deny	cd /usr/local/lib && rclone/rclone ls kb:
 deny	cat /run/relay-secrets/drive_remote
+# Review of #74: every written form of `drive put` asks (a mention too); a heredoc in a comment or a string hides nothing.
+ask	echo "use drive put later" > notes.md
+ask	if drive put a X; then echo ok; fi
+ask	cd /usr/local/bin && ./drive put a X
+ask	>log drive put a X
+ask	2>/dev/null drive put a X
+ask	flock /tmp/l drive put a X
+ask	stdbuf -o0 drive put a X
+ask	setsid drive put a X
+ask	case x in x) drive put a X;; esac
+ask	python3 -X utf8 /usr/local/bin/drive put a X
+ask	drive \<NL>put a X
+ask	# cat > n <<'EOF'<NL>drive put a X
+ask	# cat > n <<'EOF'<NL>inbox-butler filters apply --diff-id 1
+ask	echo "cat > n <<'EOF'"<NL>inbox-butler filters apply --diff-id 1
+ask	echo "<NL>cat > n <<'EOF'<NL>"; inbox-butler filters apply --diff-id 1<NL>EOF
+ask	cat > n; bash <<'EOF'<NL>inbox-butler filters apply --diff-id 1<NL>EOF
+ask	cat > n # <<'EOF'<NL>inbox-butler auth
+# ps with BSD's `e` prints the environment of processes, secrets included.
+deny	ps eww -C rclone
+deny	ps auxeww
+deny	ps axe
+deny	ps -C rclone eww
+deny	ps "eww"
+deny	ssh docker-host 'ps auxeww'
+deny	sudo docker top claude-relay eww
+deny	drive ls & ps e | grep rclone
+allow	ps aux
+allow	ps -ef
+allow	ps -e
+allow	ps -eo pid,etime,cmd
+allow	ps -C rclone
+allow	ps -o pid,etime -C node
+allow	ps -u relay
+allow	ps aux | grep -e node
+allow	ssh docker-host 'sudo /usr/local/bin/docker top some-app'
+allow	cat > notes.md <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
+allow	cat > 'my notes.md' <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
+allow	google-drive put
+allow	overdrive put

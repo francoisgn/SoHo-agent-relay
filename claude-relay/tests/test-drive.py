@@ -32,7 +32,7 @@ elif a[0] == "copyto":
     src, dst = a[-2:]
     if dst.startswith("kb:"):
         if not os.path.exists(d + "/lost"):
-            data = open(src, "rb").read()
+            data = open(src, "rb").read() + (b"!" if os.path.exists(d + "/corrupt") else b"")
             tree.setdefault(here, []).append({{"Name": dst[3:], "IsDir": False, "Size": len(data), "ID": "newfileid0000001",
                 "ModTime": "", "Hashes": {{"md5": hashlib.md5(data).hexdigest()}}}})
             json.dump(tree, open(d + "/tree.json", "w"))
@@ -130,6 +130,8 @@ class Drive(unittest.TestCase):
         self.assertEqual((self.ws / "b.pdf").read_text(), "content")
         self.ok("get", "Invoices/a.pdf", "other.pdf")
         self.assertTrue((self.ws / "other.pdf").exists())
+        copies = [c["args"] for c in self.calls() if c["args"][0] == "copyto"]
+        self.assertTrue(copies and all("--ignore-existing" in a for a in copies))
 
     def test_get_refused(self):
         (self.ws / "out").symlink_to(self.d)
@@ -167,6 +169,12 @@ class Drive(unittest.TestCase):
 
     def test_put_not_confirmed_by_drive(self):
         (self.d / "lost").touch()
+        p = self.run_drive("put", "new.pdf", "Invoices")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("check", p.stderr)
+
+    def test_put_stored_with_other_content(self):
+        (self.d / "corrupt").touch()
         p = self.run_drive("put", "new.pdf", "Invoices")
         self.assertEqual(p.returncode, 1)
         self.assertIn("check", p.stderr)
@@ -231,8 +239,8 @@ class Repository(unittest.TestCase):
             for v in (cs, rt, at):
                 self.assertNotIn(v, log)
 
-    def connector(self, tool, raw=None):
-        event = raw or json.dumps({"tool_name": tool, "tool_input": {}})
+    def connector(self, tool, raw=None, **tool_input):
+        event = raw or json.dumps({"tool_name": tool, "tool_input": tool_input})
         out = subprocess.run(["bash", str(RELAY / "policy/hooks/guard-drive.sh")], input=event, capture_output=True, text=True).stdout
         return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out else "allow"
 
@@ -240,8 +248,11 @@ class Repository(unittest.TestCase):
         p = "mcp__claude_ai_Google_Drive__"
         for name in ("search_files", "get_file_metadata", "read_file_content", "download_file_content", "list_recent_files",
                      "get_file_permissions"):  # fmt: skip
-            self.assertEqual(self.connector(p + name), "allow", name)
+            self.assertEqual(self.connector(p + name), "ask", name)  # the whole Drive, not one folder
         self.assertEqual(self.connector(p + "create_file"), "ask")
+        self.assertEqual(self.connector(p + "create_file", contentMimeType="application/vnd.google-apps.folder"), "deny")
+        for server in ("claude_ai_Google_Docs", "claude_ai_Google_Sheets", "google-slides"):
+            self.assertEqual(self.connector(f"mcp__{server}__update_doc"), "ask", server)
         for name in ("share_file", "trash_file", "update_file", "copy_file", "delete_file", "request_access", "a_new_tool"):
             self.assertEqual(self.connector(p + name), "deny", name)
         self.assertEqual(self.connector("mcp__my_gdrive__share_file"), "deny")
@@ -254,7 +265,8 @@ class Repository(unittest.TestCase):
         p = "mcp__claude_ai_Google_Drive__"
         for name in ("share_file", "trash_file", "update_file", "copy_file"):
             self.assertIn(p + name, s["permissions"]["deny"])
-        self.assertIn(p + "create_file", s["permissions"]["ask"])
+        for name in ("create_file", "search_files", "read_file_content", "download_file_content"):
+            self.assertIn(p + name, s["permissions"]["ask"])
         self.assertIn("Bash(drive put *)", s["permissions"]["ask"])
         for c in ("ls", "cat", "get"):
             self.assertIn(f"Bash(drive {c} *)", s["permissions"]["allow"])

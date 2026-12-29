@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # PreToolUse hook (every MCP tool, managed-settings.json): Google Drive through a connector (#73), the fallback of bin/drive.
-# For any MCP server whose name contains "drive", an allowlist: reading passes, create_file is confirmed by the operator,
-# anything else (sharing, trash, update, copy, a new tool) is refused.
-# Fails closed: input that cannot be read is refused when it names Drive. Backs the managed deny rules.
+# A connector reaches the operator's whole Drive, not one folder: nothing passes without the operator.
+#   - server whose name contains "drive": reading and create_file are confirmed; a new folder (it inherits the sharing of its
+#     parent) and anything else (sharing, trash, update, copy, a new tool) are refused;
+#   - Google Docs, Sheets or Slides, which edit documents of the Drive in place: every tool is confirmed.
+# Fails closed: input that cannot be read is refused when it names Drive. Backs the managed rules.
 set -uo pipefail
 
 READ_TOOLS=" search_files get_file_metadata read_file_content download_file_content list_recent_files get_file_permissions "
@@ -30,8 +32,14 @@ server=${tool#mcp__}
 server=${server%__*}
 # Lowercase with tr, not ${x,,}: the tests also run under macOS's bash 3.2.
 server=$(tr '[:upper:]' '[:lower:]' <<<"$server")
+if [[ $server =~ google[^a-z]*(docs|sheets|slides) ]]; then
+  decide ask "claude-relay guard asks: a connector that reads and edits any document of the Google Drive."
+fi
 [[ $server == *drive* ]] || exit 0
 name=${tool##*__}
-[[ $READ_TOOLS != *" $name "* ]] || exit 0
-[ "$name" != create_file ] || decide ask "claude-relay guard asks: a new file on Google Drive; check the folder and who can see it."
+[[ $READ_TOOLS != *" $name "* ]] || decide ask "claude-relay guard asks: this connector reads the whole Google Drive, not one folder."
+if [ "$name" = create_file ]; then
+  ! grep -q 'google-apps\.folder' <<<"$input" || decide deny "Blocked by claude-relay Drive rules: the operator creates the folders, with their sharing."
+  decide ask "claude-relay guard asks: a new file on Google Drive; check the folder and who can see it."
+fi
 decide deny "Blocked by claude-relay Drive rules: only reading and new files are allowed (no sharing, trash, update or copy). Tool '$name' is not on the list."

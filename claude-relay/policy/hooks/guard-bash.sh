@@ -148,6 +148,13 @@ if grep -Eq '\$\{?(GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)\b' <<<"$cmd" \
   || grep -Eq "credential[[:space:]]+fill|git-credential|/proc/[^[:space:]]*/environ" <<<"$cmd"; then
   deny "this would print or leak an integration token (GH_TOKEN, credentials). Use gh/git/unifi directly"
 fi
+# BSD's `e` in ps (`ps eww`, `ps auxe`, also through `docker top`) prints the environment of processes. `-e` (all processes)
+# is fine: options with a dash, and the value of those that take one, are left out before looking for the letter.
+psargs=$(grep -Eo "(${B}ps|${D}[[:space:]]*top[[:space:]]+[^[:space:]]+)[[:space:]][^;&|)]*" <<<"${cmd//[\"\'\\]/ }" \
+  | sed -E 's/^.*(ps|top[[:space:]]+[^[:space:]]+)[[:space:]]/ /; s/[[:space:]]-[A-Za-z]*[CoOpqstuUgGN][[:space:]]+[^[:space:]]+/ /g; s/[[:space:]]-[^[:space:]]*/ /g')
+if grep -Eq "(^|[[:space:]])[A-Za-z]*e[A-Za-z]*([[:space:]]|\$)" <<<"$psargs"; then
+  deny "ps with the e option prints the environment of processes, secrets included. Use ps aux or ps -ef"
+fi
 # Autres secrets (qBittorrent, TMDB, UniFi…) : exportés par relay-loop, leurs noms dans
 # RELAY_SECRET_NAMES (liste non secrète). Les utiliser dans une commande est permis
 # (curl -u "user:$QBT_PASSWORD"), les afficher (echo, printf, cat, tee, <<<) ne l'est pas.
@@ -300,23 +307,43 @@ fi
 CP0="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*"
 # The body of a heredoc with a quoted delimiter written into a file by cat or tee (`cat > notes.md <<'EOF'`) is text,
 # never run: left out of this check. A heredoc piped, substituted or given to anything else (a shell, python…) is read.
+# Quotes are followed from line to line: the same text in a comment or inside a string opens nothing. After a construct this
+# does not follow (another heredoc, $( ), backquotes, $'…'), nothing more is left out.
 gmt=$(awk '
+  function scan(line, n,  i, c) { # quote state q up to column n; 1 when column n is plain shell text
+    for (i = 1; i <= length(line); i++) {
+      if (i == n) at = (q == "")
+      c = substr(line, i, 1)
+      if (c == "\\" && q != "\047") { i++; if (i == n) at = 0; continue }
+      if (q != "") { if (c == q) q = ""; continue }
+      if (c == "\"" || c == "\047") q = c
+      else if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[[:space:];&|()]/)) return
+    }
+  }
   d != "" { if ($0 == d || (dash && sub(/^\t+/, "") && $0 == d)) d = ""; next }
   { print }
-  match($0, /(^|[;&|({[:space:]])(cat|tee)([[:space:]][^<]*)?<<-?[[:space:]]*["\047][A-Za-z_][A-Za-z0-9_]*["\047]/) {
-    t = substr($0, RSTART, RLENGTH); dash = (t ~ /<<-/)
-    # Only into a file: no pipe, no substitution, and cat redirected (`> f`) or tee given a file.
-    if ($0 ~ /[|`]|\$\(/ || (t ~ /cat/ && $0 !~ />/)) next
-    sub(/.*<<-?[[:space:]]*["\047]/, "", t); sub(/["\047]$/, "", t); d = t
+  off { next }
+  /[`]|\$\(|\$\047/ { off = 1; next }
+  {
+    at = 0; found = 0; before = q
+    if (match($0, /(^|[;&|({[:space:]])(cat|tee)([[:space:]][^<;&|()]*)?<<-?[[:space:]]*["\047][A-Za-z_][A-Za-z0-9_]*["\047]/)) {
+      t = substr($0, RSTART, RLENGTH); found = index(t, "<<") + RSTART - 1
+    }
+    scan($0, found)
+    # Only into a file: no pipe, and cat redirected (`> f`) or tee given a file.
+    if (found && at && before == "" && $0 !~ /[|]/ && !(t ~ /cat/ && $0 !~ />/)) {
+      dash = (t ~ /<<-/)
+      sub(/.*<<-?[[:space:]]*["\047]/, "", t); sub(/["\047]$/, "", t); d = t
+    } else if ($0 ~ /<</) off = 1
   }' <<<"$cmd") || gmt=$cmd
 # Plain assignments before the command (`X=1 inbox-butler auth`) and a quoted subcommand are seen.
 IBW="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(/usr/local/bin/)?inbox-butler[[:space:]]+(--json[[:space:]]+)*[\"']?(auth|mcp|filters[\"']?[[:space:]]+(--json[[:space:]]+)*[\"']?apply)([[:space:];&|)\"'\`]|\$)"
 if grep -Eq "$IBW" <<<"$gmt"; then
   ask "inbox-butler filters apply / auth / mcp can change the Gmail filters, labels or authorisation: check the diff first"
 fi
-# Storing a file on Google Drive (#73) is confirmed, seen where a command starts, as above; other `drive` commands only read.
-DRIVE="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*((/usr/bin/)?python3?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*)?[\"']?(/usr/local/bin/)?drive[\"']?[[:space:]]+[\"']?put([[:space:];&|)\"'\`]|\$)"
-if grep -Eq "$DRIVE" <<<"$gmt"; then
+# Storing a file on Google Drive (#73) is confirmed wherever the text has `drive put`, a mere mention included: a prompt too
+# many costs less than a file sent unseen. Quotes and backslashes are removed first.
+if grep -Eq '(^|[^A-Za-z0-9_-])drive[[:space:]]+put([^A-Za-z0-9_-]|$)' <<<"$flat"; then
   ask "a new file on Google Drive: check the file, the folder and who can see it"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).

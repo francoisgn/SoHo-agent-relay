@@ -94,7 +94,13 @@
       "Bash(curl -X * https://api.gandi.net/*)",
       "mcp__inbox-butler__gmail_filters_apply",
       "Bash(drive put *)",
-      "mcp__claude_ai_Google_Drive__create_file"
+      "mcp__claude_ai_Google_Drive__create_file",
+      "mcp__claude_ai_Google_Drive__search_files",
+      "mcp__claude_ai_Google_Drive__get_file_metadata",
+      "mcp__claude_ai_Google_Drive__read_file_content",
+      "mcp__claude_ai_Google_Drive__download_file_content",
+      "mcp__claude_ai_Google_Drive__list_recent_files",
+      "mcp__claude_ai_Google_Drive__get_file_permissions"
     ],
     "allow": [
       "Bash(unifi get *)",
