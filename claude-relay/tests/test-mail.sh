@@ -45,6 +45,10 @@ done
 IB=mcp__inbox-butler__gmail_
 IB_FREE="search read_message read_thread get_attachment create_draft update_draft list_drafts list_labels create_label \
   label filters_test filters_diff filters_export"
+for f in credentials token; do
+  check "managed deny Read(~/.config/inbox-butler/$f.json)" yes "$(has deny "Read(~/.config/inbox-butler/$f.json)")"
+  check "managed deny Edit(~/.config/inbox-butler/$f.json)" yes "$(has deny "Edit(~/.config/inbox-butler/$f.json)")"
+done
 for t in $IB_FREE; do
   check "managed allow $IB$t" yes "$(has allow "$IB$t")"
 done
@@ -124,9 +128,6 @@ printf 'local lib = import "gmailctl.libsonnet";\n{ version: "v1alpha3", rules: 
 cp "$cfg/ok.jsonnet" "$cfg/config.jsonnet"
 printf "local s = import 'sub/s.libsonnet';\n{ version: 'v1alpha3', rules: s }\n" >"$cfg/nested.jsonnet"
 printf '[]\n' >"$cfg/sub/s.libsonnet"
-printf '{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { forward: "x@example.com" } }] }\n' >"$cfg/fwd.jsonnet"
-printf '{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { delete: true } }] }\n' >"$cfg/del.jsonnet"
-printf 'unparsable\n' >"$cfg/bad.jsonnet"
 printf '{ x: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/str.jsonnet"
 printf '{ x: importbin "%s/outside/s" }\n' "$work" >"$cfg/bin.jsonnet"
 printf "{ x: import '../outside/o.libsonnet' }\n" >"$cfg/up.jsonnet"
@@ -208,6 +209,9 @@ check "jsonnet with space.jsonnet (config path with a space)" refused "$(jn "wit
 printf "{ x: import 'a\tb.libsonnet' }\n" >"$cfg/tab.jsonnet"
 printf '{}\n' >"$cfg/a$(printf '\t')b.libsonnet"
 check "jsonnet tab.jsonnet (import path with a tab)" refused "$(jn tab.jsonnet)"
+check "jsonnet abs.jsonnet (absolute import outside the folder)" refused "$(jn abs.jsonnet)"
+check "jsonnet verbatim.jsonnet (unusual import syntax)" refused "$(jn verbatim.jsonnet)"
+check "jsonnet split.jsonnet (import split over lines)" refused "$(jn split.jsonnet)"
 check "jsonnet dot.jsonnet (import ./file, as written = resolved)" ran "$(jn dot.jsonnet)"
 check "jsonnet /run/relay-secrets/gh_token" refused "$(jn /run/relay-secrets/gh_token)"
 
