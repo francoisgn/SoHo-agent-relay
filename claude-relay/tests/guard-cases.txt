@@ -288,7 +288,7 @@ allow	grep -rn relay-root /workspace/notes.md
 # inbox-butler (Gmail filters): reads free, writes to the mailbox's filters asked.
 allow	inbox-butler filters diff
 allow	inbox-butler filters test --config /workspace/gmail/filters.json
-allow	inbox-butler filters export --config /workspace/gmail/apply.jsonnet
+allow	inbox-butler filters export
 allow	cat ~/.gmailctl/config.jsonnet
 # gcp-inbox-butler: its OAuth client and token (~/.config/inbox-butler) are read by the tool only.
 deny	cat ~/.config/inbox-butler/credentials.json
@@ -353,8 +353,8 @@ allow	X=a\ b inbox-butler filters apply -y
 allow	X="a\"b c" inbox-butler filters apply -y
 allow	X+=1 inbox-butler filters apply -y
 allow	a[0]=1 inbox-butler filters apply -y
-allow	PATH=$PWD:$PATH inbox-butler filters export --config /workspace/x.jsonnet
-allow	PATH=. inbox-butler filters export --config /workspace/x.jsonnet
+allow	PATH=$PWD:$PATH inbox-butler filters export
+allow	PATH=. inbox-butler filters export
 allow	env PATH=. inbox-butler filters export
 allow	echo "$HOME" | grep -c inbox-butler
 ask	inbox-butler auth
@@ -430,7 +430,7 @@ allow	"/usr/local/bin/inbox-butler" filters diff
 allow	/workspace/scripts/*.sh
 allow	ls /usr/local/lib/*
 # Chained literal reads stay free; a write after reads is still confirmed.
-allow	inbox-butler filters diff; inbox-butler filters export --config /workspace/gmail/filters.json
+allow	inbox-butler filters diff; inbox-butler filters export
 allow	inbox-butler filters test --config /workspace/gmail/filters.json && inbox-butler filters diff --config /workspace/gmail/filters.json | grep -c label
 ask	inbox-butler filters diff; inbox-butler filters test; inbox-butler filters apply -y
 allow	cd /workspace && ls

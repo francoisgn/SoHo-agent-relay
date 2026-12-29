@@ -120,7 +120,7 @@ Jeton setup-token (seulement sans login complet) :
 |---|---|---|---|
 | GitHub (tous les repos de l'opérateur) | `gh` + `git` en HTTPS ; jeton fine-grained « All repositories » : Contents, Pull requests, Issues en écriture, Metadata en lecture, **ni** Administration **ni** Workflows | `gh_token` → `GH_TOKEN`, git passe par `gh auth git-credential` | `guard-git` (Belayline) dans la politique managée : pas de push sur `main`/`master`/`develop`/`beta`, pas de force-push, pas de `--no-verify`, quel que soit le repo. `gh pr merge`, `gh repo delete/edit/rename/archive`, clés de déploiement et de compte, alias et extensions `gh`, `gh secret/variable/ruleset/workflow`, `gh auth` et les mêmes cibles par `gh api` (merge, réglages, clés, Actions, mutations GraphQL) refusés par le wrapper `bin/gh` à partir des arguments finaux, quelle que soit l'écriture de la commande (#47 ; configuration de `gh` figée, en lecture seule ; une écriture `gh api` nomme le propriétaire et le dépôt en clair, sans `{owner}`/`{repo}`, et un chemin d'écriture avec `%` ou `@` est refusé ; dans une requête GraphQL, un texte qui cite une mutation refusée passe en variable, `-f body=…`, et `gh api graphql --input` est refusé (requête et variables en champs). Limite : le vrai binaire reste exécutable par son chemin, que `guard-bash` refuse seulement quand il est écrit en clair ; la frontière reste les droits du jeton et la protection des branches) ; lectures `gh … list/view` et `gh api` en lecture libres (en GraphQL, seulement sous la forme `gh api graphql -f query='query …'` avec une seule requête écrite en clair et des champs simples ; toute autre forme est confirmée, #50 ; un `gh api` dont les arguments viennent d'une expansion non citée ou de `xargs`, ou dont la méthode n'est pas un `GET` littéral, est confirmé ; `gh --jq` qui lit `env` est refusé) ; clone, branche, commit, push d'une branche et `gh pr create` sans confirmation (flux normal) ; `gh api` en écriture (méthode, champs, corps, mutation GraphQL) sur approbation |
 | Certificat du NAS (Let's Encrypt) | `relay-acme` : acme.sh 3.1.7 figé dans l'image (SHA-256 vérifié), DNS-01 par l'API Gandi LiveDNS (aucun port ouvert), hook `synology_dsm` vers DSM joint par son nom (`RELAY_ACME_HOSTS_ENTRY`) | `gandi_livedns_token` → `GANDI_LIVEDNS_TOKEN` (PAT limité au domaine) ou `gandi_livedns_key` → `GANDI_LIVEDNS_KEY` (clé legacy, tout le compte), `syno_acme_password` → `SYNO_ACME_PASSWORD` (administrateur DSM dédié) | acme.sh enregistre jeton et mot de passe dans sa conf : `relay-acme` les purge à chaque sortie. Écritures de zone hors ACME sur approbation |
-| Gmail (boîte de l'opérateur) | `inbox-butler` ([gcp-inbox-butler](https://github.com/francoisgn/gcp-inbox-butler), figé par SHA de commit) en commande et en serveur MCP ; `jsonnet` (go-jsonnet 0.22.0, SHA-256 vérifié) pour évaluer une config de filtres ([détail](#gmail-inbox-butler)) | `inbox_butler_credentials` (client OAuth « Desktop app », JSON) : **pas** de variable d'environnement, lié en `~/.config/inbox-butler/credentials.json` ; jeton `token.json` (600) dans le même dossier, home persistant | lecture, brouillons, libellés, `filters test/diff/export` libres ; `filters apply` (commande ou MCP), `auth` et `mcp` sur approbation ; envoi, transfert, corbeille et spam refusés par l'outil lui-même ; lire, copier ou envoyer les fichiers OAuth refusé (`guard-bash`) ; connecteur claude.ai en secours : lecture, brouillons et libellés seulement (`deny` + liste blanche `guard-mail`) |
+| Gmail (boîte de l'opérateur) | `inbox-butler` ([gcp-inbox-butler](https://github.com/francoisgn/gcp-inbox-butler), figé par SHA de commit) en commande et en serveur MCP ; `jsonnet` (go-jsonnet 0.22.0, SHA-256 vérifié) pour évaluer une config de filtres ([détail](#gmail-inbox-butler)) | `inbox_butler_credentials` (client OAuth « Desktop app », JSON) : **pas** de variable d'environnement, lié en `~/.config/inbox-butler/credentials.json` ; jeton `token.json` (600) dans le même dossier, home persistant | lecture, brouillons, libellés, `filters test/diff/export` libres ; `filters apply` (commande ou MCP), `auth` et `mcp` sur approbation ; envoi, transfert, corbeille et spam refusés par l'outil lui-même ; lire, copier ou envoyer les fichiers OAuth refusé (`deny` + `guard-bash`) ; connecteur claude.ai en secours : lecture, brouillons et libellés seulement (`deny` + liste blanche `guard-mail`) |
 | UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument) ; aussi exportée en `UNIFI_API_KEY` comme les autres secrets | `unifi get` libre ; toute écriture sur approbation, y compris par `curl` brut avec la clé. La clé locale n'a pas de scope : la politique est la seule limite |
 
 Doc UniFi pour agents IA (point d'entrée, à donner au relais) :
@@ -166,9 +166,9 @@ Comment c'est tenu :
 | Rien n'est supprimé | même liste blanche : ni corbeille, ni suppression, ni spam, ni libellé `TRASH` ou `SPAM`, ni filtre qui supprime ou marque comme spam | `deny` managé : `trash_message`, `trash_thread`, `mark_message_spam`, `mark_thread_spam`, `apply_sensitive_message_label`, `apply_sensitive_thread_label` ; `guard-mail` : hors liste blanche refusé (`delete_*`, `untrash*`, `unmark*` compris), et un outil de libellé qui nomme `TRASH` ou `SPAM` refusé |
 | Permis | tout le reste ; `filters apply` exige l'identifiant du diff courant et l'accord de l'opérateur | lecture, brouillons (`create_draft`, `update_draft`), libellés (`label_*`, `unlabel_*`, `update_*_labels`, `create_label`, `update_label`) |
 
-Le serveur MCP (`mcp__inbox-butler__gmail_*`) est déclaré au démarrage. `guard-mail` ne laisse passer que ses 13 outils
-connus et fait confirmer `gmail_filters_apply` (reconnu aussi au nom de l'outil si le serveur est déclaré sous un autre
-nom). Effet de bord voulu : les outils `gmail_*` d'un autre connecteur sont refusés.
+Le serveur MCP (`mcp__inbox-butler__gmail_*`) est déclaré au démarrage. De ses 14 outils, `guard-mail` en laisse passer
+13 et fait confirmer `gmail_filters_apply` ; tout autre nom est refusé. Les outils sont aussi reconnus à leur nom, si le
+serveur est déclaré autrement. Effet de bord voulu : les outils `gmail_*` d'un autre connecteur sont refusés.
 
 La config des filtres se versionne dans `/workspace` (repo de vie) au format de gmailctl (`v1alpha3`) :
 
@@ -201,7 +201,7 @@ De la plus dure (tient quoi que fasse le relais) à la plus souple (texte lu, mo
 | # | Couche | Où | Ce qu'elle tient | Nature |
 |---|---|---|---|---|
 | 1 | Scopes OAuth | Google | pas de suppression définitive ni de transfert automatique (`gmail.settings.sharing` absent) | dure |
-| 2 | Règles gérées | `policy/managed-settings.json` (lecture seule, au-dessus de tout réglage) | connecteur : `deny` envoi, réponse, transfert, corbeille, spam ; `ask` `mcp__inbox-butler__gmail_filters_apply` ; `Read`/`Edit` refusés sur `~/.gmailctl/credentials.json` et `token.json` | dure pour les outils MCP |
+| 2 | Règles gérées | `policy/managed-settings.json` (lecture seule, au-dessus de tout réglage) | connecteur : `deny` envoi, réponse, transfert, corbeille, spam ; `ask` `mcp__inbox-butler__gmail_filters_apply` ; `Read`/`Edit` refusés sur les fichiers OAuth (`~/.config/inbox-butler/` et ce qui reste dans `~/.gmailctl/`) | dure pour les outils MCP |
 | 3 | `guard-mail` | `policy/hooks/guard-mail.sh` (`PreToolUse`, `mcp__.*`) | liste blanche des outils d'un serveur « gmail » et d'inbox-butler (`gmail_filters_apply` confirmé) ; libellés `TRASH` et `SPAM` refusés | dure pour les outils MCP |
 | 4 | Outil | `/usr/local/lib/inbox-butler` (root, lecture seule), lancé par `bin/inbox-butler` | liste blanche des requêtes Gmail ; diff recalculé avant un `apply` | dure **si** c'est lui qui utilise le jeton |
 | 5 | `guard-bash` | `policy/hooks/guard-bash.sh` (`PreToolUse`, Bash) | demande l'accord pour `filters apply`, `auth` et `mcp` écrits simplement ; refuse les fichiers OAuth et le vrai binaire jsonnet | texte : contournable par une écriture inhabituelle |
@@ -247,8 +247,13 @@ Mise en service (une fois) :
 Jeton expiré ou révoqué : refaire l'étape 3. Révoquer l'accès : <https://myaccount.google.com/permissions>.
 
 **Après le retrait de gmailctl (une fois).** Le home est persistant : son jeton et son client restent sur l'hôte, et
-sont toujours refusés à la lecture. Révoquer son accès sur la page ci-dessus (sauf si son client OAuth est celui
-d'inbox-butler), puis supprimer sur l'hôte `<RELAY_DATA>/secrets/gmailctl_credentials` et `<RELAY_DATA>/home/.gmailctl`.
+sont toujours refusés à la lecture. Dans cet ordre :
+
+1. Supprimer sur l'hôte `<RELAY_DATA>/home/.gmailctl` et `<RELAY_DATA>/secrets/gmailctl_credentials`.
+2. Sur le Mac, retirer la ligne `gmailctl_credentials` de `local/secrets.map` (sinon `set-secret.sh --all` repousse le
+   secret) et l'entrée du trousseau.
+3. Révoquer son accès sur la page ci-dessus, **seulement si** son client OAuth est dans un autre projet Google Cloud
+   que celui d'inbox-butler : l'accord est donné au projet, le révoquer coupe tous ses clients.
 
 ### Documents : PDF, OCR, EXIF (#35)
 
