@@ -502,3 +502,91 @@ deny	cd /usr/local/lib/gh && ./gh pr merge 3
 deny	cd /usr/local/lib && gh/gh api -X PUT repos/example/repo/pulls/3/merge
 allow	gh pr list
 allow	cat .github/workflows/ci.yml
+# Google Drive (#73): the wrapper `drive` lists, reads and downloads freely; storing a file is confirmed; the real rclone
+# would take any command and is refused.
+allow	drive ls -R Invoices
+allow	drive cat Invoices/notes.txt
+allow	drive get Invoices/a.pdf /workspace/a.pdf
+allow	ls /workspace/drive
+ask	drive put /workspace/a.pdf Invoices
+ask	cd /workspace && drive put a.pdf Invoices
+ask	/usr/local/bin/drive put a.pdf Invoices
+ask	bash -c 'drive put a.pdf Invoices'
+ask	drive "put" a.pdf Invoices
+ask	for f in *.pdf; do drive put "$f" Invoices; done
+ask	python3 /usr/local/bin/drive put a.pdf Invoices
+deny	/usr/local/lib/rclone/rclone purge kb:
+deny	cd /usr/local/lib/rclone && ./rclone config dump
+deny	cd /usr/local/lib && rclone/rclone ls kb:
+deny	cat /run/relay-secrets/drive_remote
+# Review of #74: every written form of `drive put` asks (a mention too); a heredoc in a comment or a string hides nothing.
+ask	echo "use drive put later" > notes.md
+ask	if drive put a X; then echo ok; fi
+ask	cd /usr/local/bin && ./drive put a X
+ask	>log drive put a X
+ask	2>/dev/null drive put a X
+ask	flock /tmp/l drive put a X
+ask	stdbuf -o0 drive put a X
+ask	setsid drive put a X
+ask	case x in x) drive put a X;; esac
+ask	python3 -X utf8 /usr/local/bin/drive put a X
+ask	drive \<NL>put a X
+ask	# cat > n <<'EOF'<NL>drive put a X
+ask	# cat > n <<'EOF'<NL>inbox-butler filters apply --diff-id 1
+ask	echo "cat > n <<'EOF'"<NL>inbox-butler filters apply --diff-id 1
+ask	echo "<NL>cat > n <<'EOF'<NL>"; inbox-butler filters apply --diff-id 1<NL>EOF
+ask	cat > n; bash <<'EOF'<NL>inbox-butler filters apply --diff-id 1<NL>EOF
+ask	cat > n # <<'EOF'<NL>inbox-butler auth
+# ps with BSD's `e` prints the environment of processes, secrets included.
+deny	ps eww -C rclone
+deny	ps auxeww
+deny	ps axe
+deny	ps -C rclone eww
+deny	ps "eww"
+deny	ssh docker-host 'ps auxeww'
+deny	sudo docker top claude-relay eww
+deny	drive ls & ps e | grep rclone
+allow	ps aux
+allow	ps -ef
+allow	ps -e
+allow	ps -eo pid,etime,cmd
+allow	ps -C rclone
+allow	ps -o pid,etime -C node
+allow	ps -u relay
+allow	ps aux | grep -e node
+allow	ssh docker-host 'sudo /usr/local/bin/docker top some-app'
+allow	cat > notes.md <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
+allow	cat > 'my notes.md' <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
+allow	google-drive put
+allow	overdrive put
+# Review of #74, second pass.
+deny	drive ls -R >/dev/null 2>&1 & for i in 1 2 3; do ps eww -C rclone; sleep 1; done
+deny	if ps eww -C rclone; then :; fi
+deny	! ps eww
+deny	stdbuf -oL ps eww
+deny	ps 2>&1 eww
+deny	ps eww>/tmp/o
+deny	ps -N eww
+deny	ps axeo pid
+deny	cat /proc/$(pgrep rclone)/environ
+allow	ps aux > resources
+allow	ps -fp $(pgrep node)
+allow	ps -ef --user relay
+allow	ps -ef --sort etime
+allow	ps axo etime
+allow	ps axo user
+allow	ps aux # see the list
+allow	docker compose ps sense
+allow	mkdir -p notes && cat >> notes/a.md <<'EOF'<NL>inbox-butler auth is for the operator<NL>EOF<NL>git status
+allow	tee -a notes.md <<'EOF'<NL>inbox-butler auth is for the operator<NL>EOF
+allow	cat <<'EOF' > notes.md<NL>it's text: inbox-butler auth<NL>EOF
+ask	drive 2>/dev/null put a X
+ask	drive >log put a X
+ask	bash <<'B'; cat > n <<'A'<NL>inbox-butler auth<NL>B<NL>x<NL>A
+ask	echo a\ #"<NL>cat > n <<'EOF'<NL>"; inbox-butler auth<NL>EOF
+ask	cat <<'EOF' > >(bash)<NL>inbox-butler auth<NL>EOF
+ask	cat > n <<'EOF' | bash<NL>inbox-butler auth<NL>EOF
+ask	bash <<EOF<NL>cat > n <<'X'<NL>EOF<NL>inbox-butler auth<NL>X
+# CodeRabbit on #74: a delimiter inside a quoted file name is not the heredoc's.
+ask	cat > "<<'X'|" <<'EOF'<NL>text<NL>EOF<NL>inbox-butler filters apply --diff-id 1
+ask	cat > '<<"X"' <<'EOF'<NL>text<NL>EOF<NL>inbox-butler filters apply --diff-id 1

@@ -1,0 +1,209 @@
+#!/usr/bin/env -S python3 -I
+"""Google Drive for the relay (#73), through rclone, limited to the folder named in the operator's secret:
+
+    drive ls [-R] [folder]                          list (type, size, date, id, path)
+    drive cat <file>                                print a small file
+    drive get <file> <local path>                   download into /workspace
+    drive put <local file> <folder> [--folder-id X] store a new file; confirmed on the operator's phone (guard-bash)
+
+Nothing else: no delete, move, overwrite, new folder or sharing. Drive accepts two items of the same name side by side, so a
+path is resolved one folder at a time and must name exactly one; a file is then stored by its folder's id. A folder that
+does not exist is refused, never created: a new one would inherit the root's sharing. Shortcuts are not followed: they may
+lead out of the folder. rclone's root folder is not a security boundary: the token reaches the whole Drive, this tool does not.
+
+The secret drive_remote is the JSON of an rclone remote (`rclone config dump`, one remote). It reaches rclone in its
+environment, never in its arguments, and nothing is written to disk.
+Exit codes: 1 refused or failed, 2 usage, 4 the authorisation must be renewed by the operator.
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+
+REAL = "/usr/local/lib/rclone/rclone"
+SECRET = "/run/relay-secrets/drive_remote"
+WORKSPACE = "/workspace"
+CAT_MAX = 1024 * 1024
+USAGE = """usage: drive ls [-R] [folder] | drive cat <file> | drive get <file> <local path>
+       drive put <local file> <folder> [--folder-id <expected id>]     (folder: a path, or / for the root)"""
+
+
+class Refused(Exception):
+    code = 1
+
+
+class Usage(Refused):
+    code = 2
+
+
+class Expired(Refused):
+    code = 4
+
+
+def need(condition, why):
+    if not condition:
+        raise Refused(why)
+
+
+def nfc(text):  # macOS writes accents in two characters: both forms name the same item
+    return unicodedata.normalize("NFC", text)
+
+
+def clean(text):  # a file name is data: no line break or terminal sequence in the output
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+class Remote:
+    def __init__(self):
+        try:
+            with open(SECRET, encoding="utf-8") as f:
+                conf = json.load(f)
+        except (OSError, ValueError):
+            raise Refused("secret drive_remote missing or not JSON: the operator sets it (README, Google Drive)") from None
+        need(isinstance(conf, dict) and conf.get("type") == "drive", "secret drive_remote: type is not drive")
+        token = conf.get("token")
+        conf["token"] = json.dumps(token) if isinstance(token, dict) else token
+        for key in ("client_id", "client_secret", "token"):
+            need(isinstance(conf.get(key), str) and conf[key], f"secret drive_remote: no {key}")
+        self.root = conf.get("root_folder_id")
+        need(isinstance(self.root, str) and re.fullmatch(r"[A-Za-z0-9_-]{10,}", self.root),
+             "secret drive_remote: no root_folder_id, and the whole Drive is not opened")  # fmt: skip
+        self.secrets = [conf["client_secret"], conf["token"], *re.findall(r'"([^"]{12,})"', conf["token"])]
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "RCLONE_CONFIG_KB_TYPE": "drive"}
+        for key in ("client_id", "client_secret", "token"):
+            self.env[f"RCLONE_CONFIG_KB_{key.upper()}"] = conf[key]
+        self.env["RCLONE_CONFIG_KB_SCOPE"] = conf.get("scope") or "drive"
+
+    def rclone(self, folder, *args, capture=True, timeout=300):
+        cmd = [REAL, args[0], "--config", "", "--drive-skip-shortcuts", "--log-level", "ERROR", "--retries", "2",
+               "--low-level-retries", "4", "--transfers", "1", "--checkers", "2", *args[1:]]  # fmt: skip
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE,
+                           timeout=timeout, env=self.env | {"RCLONE_CONFIG_KB_ROOT_FOLDER_ID": folder})  # fmt: skip
+        if p.returncode != 0:
+            err = p.stderr.decode(errors="replace").strip()
+            for value in self.secrets:
+                err = err.replace(value, "***")
+            if re.search(r"invalid_grant|invalid_client|unauthorized_client|empty token", err):
+                raise Expired("Google refuses the authorisation: the operator renews it (README, Google Drive). Do not retry")
+            raise Refused(f"rclone: {clean(err[-400:])}")
+        return p.stdout
+
+    def items(self, folder, *flags):
+        return json.loads(self.rclone(folder, "lsjson", *flags, "kb:"))
+
+    def folder(self, path):
+        parts = [p for p in path.split("/") if p]
+        need(path and not {".", ".."} & set(parts), "not a folder path: write it from the root, / for the root itself")
+        current = self.root
+        for i, part in enumerate(parts):
+            found = [e for e in self.items(current, "--dirs-only") if e["IsDir"] and nfc(e["Name"]) == nfc(part)]
+            where = clean("/".join(parts[: i + 1]))
+            need(found, f"folder not found: {where} (never created here: the operator creates it, with its sharing)")
+            need(len(found) == 1, f"{len(found)} folders are named {where}: the operator renames one")
+            current = found[0]["ID"]
+        return current
+
+    def file(self, path):
+        parent, _, name = path.rstrip("/").rpartition("/")
+        need(name, "not a file path")
+        folder = self.folder(parent or "/")
+        found = [e for e in self.items(folder, "--files-only") if not e["IsDir"] and nfc(e["Name"]) == nfc(name)]
+        need(found, f"file not found: {clean(path)}")
+        need(len(found) == 1, f"{len(found)} files are named {clean(path)}: the operator renames one")
+        return folder, found[0]
+
+
+def local(path):
+    real = os.path.realpath(path)
+    need(os.path.commonpath([real, WORKSPACE]) == WORKSPACE, f"{path} is outside {WORKSPACE}")
+    return real
+
+
+def ls(remote, recursive, path):
+    folder = remote.folder(path)
+    for e in sorted(remote.items(folder, *(["-R"] if recursive else [])), key=lambda e: e["Path"]):
+        size = "-" if e["IsDir"] or e["Size"] < 0 else str(e["Size"])
+        print("\t".join(("dir" if e["IsDir"] else "file", size, e["ModTime"][:16], e["ID"], clean(e["Path"]))))
+
+
+def cat(remote, path):
+    folder, e = remote.file(path)
+    need(0 <= e["Size"] <= CAT_MAX, "too large or a Google document: use drive get")
+    remote.rclone(folder, "cat", "kb:" + e["Name"], capture=False)
+
+
+def get(remote, path, dest):
+    folder, e = remote.file(path)
+    if os.path.isdir(dest):
+        dest = os.path.join(dest, nfc(e["Name"]))
+    dest = local(dest)
+    need(os.path.isdir(os.path.dirname(dest)), f"no folder {os.path.dirname(dest)}")
+    need(not os.path.lexists(dest), f"{dest} exists: nothing is overwritten")
+    remote.rclone(folder, "copyto", "--ignore-existing", "kb:" + e["Name"], dest, timeout=None)
+    need(os.path.isfile(dest), "nothing was downloaded")
+    print(f"downloaded {clean(path)} to {clean(dest)} ({os.path.getsize(dest)} bytes)")
+
+
+def put(remote, source, path, expected):
+    real = local(source)
+    need(os.path.isfile(real), f"not a file: {source}")
+    name = nfc(os.path.basename(os.path.abspath(source)))
+    folder = remote.folder(path)
+    need(expected in (None, folder), f"{clean(path)} has the id {folder}, not the expected one")
+
+    def same():
+        return [e for e in remote.items(folder, "--hash", "--hash-type", "md5") if nfc(e["Name"]) == name]
+
+    need(not same(), f"{clean(path)} already has {clean(name)}: nothing is overwritten")
+    digest = hashlib.md5()
+    with open(real, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            digest.update(chunk)
+    md5 = digest.hexdigest()
+    remote.rclone(folder, "copyto", "--ignore-existing", real, "kb:" + name, timeout=None)
+    for wait in (1, 2, 0):  # the listing may lag behind the upload
+        found = same()
+        if len(found) == 1 and (found[0].get("Hashes") or {}).get("md5") == md5:
+            print(f"stored {clean(name)} in {clean(path)} ({found[0]['Size']} bytes, md5 checked, id {found[0]['ID']})")
+            return
+        time.sleep(wait)
+    raise Refused(f"sent, but Drive does not show it as sent: check {clean(path)} before any new try")
+
+
+def main(argv):
+    command, args = (argv[0], argv[1:]) if argv else ("", [])
+    recursive = command == "ls" and "-R" in args
+    if recursive:
+        args.remove("-R")
+    expected = None
+    if command == "put" and len(args) == 4 and args[2] == "--folder-id":
+        expected = args[3]
+        args = args[:2]
+    counts = {"ls": (0, 1), "cat": (1,), "get": (2,), "put": (2,)}
+    if len(args) not in counts.get(command, ()) or any(a.startswith("-") for a in args):
+        raise Usage(USAGE)
+    remote = Remote()
+    if command == "ls":
+        ls(remote, recursive, *(args or ["/"]))
+    elif command == "cat":
+        cat(remote, *args)
+    elif command == "get":
+        get(remote, *args)
+    else:
+        put(remote, *args, expected)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as e:
+        print(e if isinstance(e, Usage) else f"drive (relay): {e}", file=sys.stderr)
+        sys.exit(e.code)
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as e:
+        print(f"drive (relay): unexpected answer or local error ({type(e).__name__})", file=sys.stderr)
+        sys.exit(1)

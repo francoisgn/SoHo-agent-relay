@@ -40,6 +40,10 @@
       "mcp__claude_ai_Gmail__mark_thread_spam",
       "mcp__claude_ai_Gmail__apply_sensitive_message_label",
       "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+      "mcp__claude_ai_Google_Drive__share_file",
+      "mcp__claude_ai_Google_Drive__trash_file",
+      "mcp__claude_ai_Google_Drive__update_file",
+      "mcp__claude_ai_Google_Drive__copy_file",
       "Read(~/.gmailctl/credentials.json)",
       "Read(~/.gmailctl/token.json)",
       "Read(~/.config/inbox-butler/credentials.json)",
@@ -88,11 +92,23 @@
       "Bash(*--insecure*)",
       "Bash(curl * https://api.gandi.net/* -X *)",
       "Bash(curl -X * https://api.gandi.net/*)",
-      "mcp__inbox-butler__gmail_filters_apply"
+      "mcp__inbox-butler__gmail_filters_apply",
+      "Bash(drive put *)",
+      "mcp__claude_ai_Google_Drive__create_file",
+      "mcp__claude_ai_Google_Drive__search_files",
+      "mcp__claude_ai_Google_Drive__get_file_metadata",
+      "mcp__claude_ai_Google_Drive__read_file_content",
+      "mcp__claude_ai_Google_Drive__download_file_content",
+      "mcp__claude_ai_Google_Drive__list_recent_files",
+      "mcp__claude_ai_Google_Drive__get_file_permissions"
     ],
     "allow": [
       "Bash(unifi get *)",
       "Bash(jsonnet *)",
+      "Bash(drive ls)",
+      "Bash(drive ls *)",
+      "Bash(drive cat *)",
+      "Bash(drive get *)",
       "mcp__claude_ai_Gmail__label_thread",
       "mcp__claude_ai_Gmail__unlabel_thread",
       "mcp__claude_ai_Gmail__label_message",
@@ -173,6 +189,11 @@
           {
             "type": "command",
             "command": "/etc/claude-code/hooks/guard-mail.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "/etc/claude-code/hooks/guard-drive.sh",
             "timeout": 10
           }
         ]

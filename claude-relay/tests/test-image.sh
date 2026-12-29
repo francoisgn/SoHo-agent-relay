@@ -24,7 +24,8 @@ mount=()
 [ -z "$claude_dir" ] || mount=(-v "$claude_dir:/opt/claude-code:ro")
 docker run --rm -i --platform linux/amd64 --network none --read-only --tmpfs /tmp ${mount[@]+"${mount[@]}"} \
   --cap-drop ALL --security-opt no-new-privileges --entrypoint bash "$image" -s -- \
-  "${claude_dir:+$claude_version}" "$(arg JSONNET_VERSION)" "$(arg ACME_SH_VERSION)" <<'IN'
+  "${claude_dir:+$claude_version}" "$(arg JSONNET_VERSION)" "$(arg ACME_SH_VERSION)" \
+  "$(sed -n 's/^FROM rclone\/rclone:\([0-9.]*\)@.*/\1/p' "$root/Dockerfile")" <<'IN'
 set -euo pipefail
 failed=0
 check() { # <label> <expected substring> <command…>
@@ -40,6 +41,10 @@ fi
 check "jsonnet (wrapper)" "v$2" jsonnet --version
 check "no gmailctl" "" sh -c '! command -v gmailctl && test ! -e /usr/local/lib/gmailctl'
 check "acme.sh" "$3" env HOME=/tmp /opt/acme.sh/acme.sh --version
+check "rclone (binary)" "rclone v$4" env -i /usr/local/lib/rclone/rclone version --config ""
+check "rclone hides its environment" "hidden" sh -c 'sleep 4 | MARK=zz /usr/local/lib/rclone/rclone rcat --config "" /tmp/x &
+  sleep 2; p=$(pgrep -x rclone) && ! cat "/proc/$p/environ" 2>/dev/null && echo hidden'
+check "drive (wrapper)" "drive_remote" sh -c '! drive ls'
 check "gh (binary)" "gh version" env HOME=/tmp /usr/local/lib/gh/gh --version
 check "inbox-butler (import)" "" env PYTHONPATH=/usr/local/lib/inbox-butler python3 -B -c 'import inbox_butler'
 check "tesseract fra" "fra" tesseract --list-langs

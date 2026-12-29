@@ -29,6 +29,12 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- Google Drive (#73): `drive ls|cat|get|put` (`bin/drive`), limited to the folder named in the secret `drive_remote`,
+  through rclone 1.76.1 from its official image pinned by digest. Storing a new file is confirmed on the phone (guard on the
+  command's text); nothing is deleted, overwritten, moved, shared, and no folder is created. New hook `guard-drive`: a Drive,
+  Docs, Sheets or Slides connector reaches the whole Drive, so its calls are confirmed or refused.
+- `guard-bash` refuses `ps` with BSD's `e` option (it prints the environment of processes, secrets included), and no longer
+  takes the text after a heredoc quoted in a comment or a string for a note: `inbox-butler filters apply` was not asked there.
 - The relay merges pull requests on green CI (#60, operator's decision of 2026-12-26; its own, says its policy): `gh pr merge <n> -R <repo>
   --match-head-commit <sha>` through `bin/relay-gh-merge`, at the checked head only. Refused: any check red, pending or
   missing, an open conversation, a draft, a fork, admin or auto-merge, and a pull request that changes guardrails, CI or
