@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Mail rules (operator's decisions, 2026-12-16): mail is data, nothing ever leaves the mailbox, no mail is deleted;
-# gmailctl's OAuth files are read by gmailctl only.
-#   1. policy/managed-settings.json holds the Gmail and gmailctl rules (asserted with jq).
+# the OAuth files are read by inbox-butler only.
+#   1. policy/managed-settings.json holds the Gmail rules (asserted with jq).
 #   2. policy/hooks/guard-mail.sh lets through only the known read, draft and label tools of a Gmail server, and no
 #      TRASH or SPAM label.
-#   3. bin/gmailctl (wrapper) accepts only known subcommands and flags, refuses a config that reads files
-#      (importstr, importbin, imports outside its folder), and an apply that forwards or deletes. The config check
-#      is bin/relay-jsonnet-check, shared with bin/jsonnet (3b: only `jsonnet <file.jsonnet>`, same check).
-#   4. bin/relay-gmailctl-link links the OAuth client into ~/.gmailctl (idempotent, never over a real file).
-#   5. policy/hooks/log-action.sh masks gmailctl's secrets, also XML-escaped.
-# The wrapper runs against a stub of the real binary (path rewritten in a copy). jq and realpath required.
+#   3. bin/jsonnet (wrapper) accepts only `jsonnet <file.jsonnet>` and refuses a config that reads files (importstr,
+#      importbin, imports outside its folder): bin/relay-jsonnet-check.
+#   4. gmailctl is gone (removed); inbox-butler's OAuth client link, MCP registration and wrapper.
+#   5. policy/hooks/log-action.sh masks the OAuth secrets (gmailctl's leftovers included), also XML-escaped.
+# The wrappers run against a stub of the real binary (path rewritten in a copy). jq and realpath required.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -43,15 +42,13 @@ for f in credentials token; do
   check "managed deny Read(~/.gmailctl/$f.json)" yes "$(has deny "Read(~/.gmailctl/$f.json)")"
   check "managed deny Edit(~/.gmailctl/$f.json)" yes "$(has deny "Edit(~/.gmailctl/$f.json)")"
 done
-for s in apply edit init; do
-  check "managed ask Bash(gmailctl $s*)" yes "$(has ask "Bash(gmailctl $s*)")"
-done
-for s in diff test export download debug version; do
-  check "managed allow Bash(gmailctl $s*)" yes "$(has allow "Bash(gmailctl $s*)")"
-done
 IB=mcp__inbox-butler__gmail_
 IB_FREE="search read_message read_thread get_attachment create_draft update_draft list_drafts list_labels create_label \
   label filters_test filters_diff filters_export"
+for f in credentials token; do
+  check "managed deny Read(~/.config/inbox-butler/$f.json)" yes "$(has deny "Read(~/.config/inbox-butler/$f.json)")"
+  check "managed deny Edit(~/.config/inbox-butler/$f.json)" yes "$(has deny "Edit(~/.config/inbox-butler/$f.json)")"
+done
 for t in $IB_FREE; do
   check "managed allow $IB$t" yes "$(has allow "$IB$t")"
 done
@@ -121,37 +118,9 @@ check "${IB}label remove SPAM" deny "$(hook "${IB}label" '{"message_id":"m","rem
 check "mcp__claude_ai_Slack__send_message (not Gmail)" allow "$(hook mcp__claude_ai_Slack__send_message)"
 check "Bash (not MCP)" allow "$(hook Bash '{"command":"ls"}')"
 
-# --- 3. gmailctl wrapper -------------------------------------------------------------------
-real=$(sed -n 's/^REAL=//p' "$relay/bin/gmailctl" 2>/dev/null || true)
-check "wrapper names the real binary (REAL=$real)" yes "$([ "$real" = /usr/local/lib/gmailctl/gmailctl ] && echo yes || echo no)"
-# Defence in depth: the real binary's folder can be entered but not listed (no glob reaches the binary inside).
-check "Dockerfile: real binary's folder is 0711" yes \
-  "$(grep -Eq 'install -d -m 0711 /usr/local/lib/gmailctl' "$relay/Dockerfile" && echo yes || echo no)"
-check "wrapper names the shared check (CHECK=)" yes \
-  "$(grep -qx 'CHECK=/usr/local/bin/relay-jsonnet-check' "$relay/bin/gmailctl" && echo yes || echo no)"
-sed -e "s#^REAL=.*#REAL=$work/real#" -e "s#^CHECK=.*#CHECK=$work/relay-jsonnet-check#" "$relay/bin/gmailctl" \
-  >"$work/gmailctl" 2>/dev/null || true
+# --- 3. jsonnet wrapper (evaluates a filter config to JSON, for gcp-inbox-butler) ---------------
+ranfile() { cat "$work/ran" 2>/dev/null || true; }
 cp "$relay/bin/relay-jsonnet-check" "$work/relay-jsonnet-check" 2>/dev/null || true
-# Stub of the real gmailctl: `export -f F` prints the XML of F (forward: -> forwardTo, delete: true -> shouldTrash,
-# "unparsable" -> fails), unless STUB_RECORD_EXPORT is set; any other call is recorded in $work/ran.
-cat >"$work/real" <<EOF
-#!/usr/bin/env bash
-f="" sub=""
-while [ \$# -gt 0 ]; do
-  case "\$1" in -f) f=\$2; shift ;; export|apply|diff|test|debug|download|version|init) [ -n "\$sub" ] || sub=\$1 ;; esac
-  shift
-done
-if [ "\$sub" = export ] && [ -z "\${STUB_RECORD_EXPORT:-}" ]; then
-  grep -q unparsable "\$f" && { echo "parse error" >&2; exit 1; }
-  echo '<feed><entry>'
-  grep -q 'forward:' "\$f" && echo '<apps:property name="forwardTo" value="x@example.com"></apps:property>'
-  grep -q 'delete: true' "\$f" && echo '<apps:property name="shouldTrash" value="true"></apps:property>'
-  echo '<apps:property name="label" value="À supprimer"></apps:property></entry></feed>'
-  exit 0
-fi
-echo "\$sub \$f" >>"$work/ran"
-EOF
-chmod +x "$work/real"
 cfg="$work/cfg"
 mkdir -p "$cfg/sub" "$work/outside" "$work/home"
 printf '{ version: "v1alpha3", rules: [] }\n' >"$cfg/gmailctl.libsonnet"
@@ -159,9 +128,6 @@ printf 'local lib = import "gmailctl.libsonnet";\n{ version: "v1alpha3", rules: 
 cp "$cfg/ok.jsonnet" "$cfg/config.jsonnet"
 printf "local s = import 'sub/s.libsonnet';\n{ version: 'v1alpha3', rules: s }\n" >"$cfg/nested.jsonnet"
 printf '[]\n' >"$cfg/sub/s.libsonnet"
-printf '{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { forward: "x@example.com" } }] }\n' >"$cfg/fwd.jsonnet"
-printf '{ version: "v1alpha3", rules: [{ filter: { from: "a@example.com" }, actions: { delete: true } }] }\n' >"$cfg/del.jsonnet"
-printf 'unparsable\n' >"$cfg/bad.jsonnet"
 printf '{ x: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/str.jsonnet"
 printf '{ x: importbin "%s/outside/s" }\n' "$work" >"$cfg/bin.jsonnet"
 printf "{ x: import '../outside/o.libsonnet' }\n" >"$cfg/up.jsonnet"
@@ -175,90 +141,6 @@ printf "{ x: import 'link.libsonnet' }\n" >"$cfg/viaLink.jsonnet"
 ln -s "$work/outside/token.json" "$cfg/tok.jsonnet"
 printf "{ x: import @'gmailctl.libsonnet' }\n" >"$cfg/verbatim.jsonnet"
 printf "{ x: import\n'gmailctl.libsonnet' }\n" >"$cfg/split.jsonnet"
-wrap() { # <args…> -> ran | refused (ran = the real binary ran the command, not only an export)
-  rm -f "$work/ran"
-  if (cd "$cfg" && HOME="$work/home" bash "$work/gmailctl" "$@") >/dev/null 2>&1 && [ -s "$work/ran" ]; then echo ran; else echo refused; fi
-}
-ranfile() { cat "$work/ran" 2>/dev/null || true; }
-check "apply -y -f ok.jsonnet" ran "$(wrap apply -y -f ok.jsonnet)"
-check "  ...applies exactly the checked file" "apply $cfg/ok.jsonnet" "$(ranfile)"
-check "apply --yes --filename=ok.jsonnet -r --yolo --debug --diff-context=3" ran \
-  "$(wrap apply --yes --filename=ok.jsonnet -r --yolo --debug --diff-context=3)"
-check "apply --filename ok.jsonnet --remove-labels --diff-context 2" ran "$(wrap apply --filename ok.jsonnet --remove-labels --diff-context 2)"
-check "apply nested imports inside the folder" ran "$(wrap apply -y -f nested.jsonnet)"
-check "--config dir apply (default config.jsonnet)" ran "$(wrap --config "$cfg" apply -y)"
-check "  ...applies the default file explicitly" "apply $cfg/config.jsonnet" "$(ranfile)"
-check "--color=never apply -y -f ok.jsonnet" ran "$(wrap --color=never apply -y -f ok.jsonnet)"
-check "apply with a forward action" refused "$(wrap apply -y -f fwd.jsonnet)"
-check "apply with a delete action" refused "$(wrap apply -y -f del.jsonnet)"
-cp "$cfg/del.jsonnet" "$cfg/sub/config.jsonnet"
-check "--config dir with a delete action" refused "$(wrap --config "$cfg/sub" apply --yes)"
-check "apply when the config does not export (fail closed)" refused "$(wrap apply -y -f bad.jsonnet)"
-check "apply -yf fwd.jsonnet (combined short flags)" refused "$(wrap apply -yf fwd.jsonnet)"
-check "apply -ryf fwd.jsonnet (combined short flags)" refused "$(wrap apply -ryf fwd.jsonnet)"
-check "apply -yffwd.jsonnet (attached value)" refused "$(wrap apply -yffwd.jsonnet)"
-check "apply -fok.jsonnet (attached value)" refused "$(wrap apply -fok.jsonnet)"
-check "apply -f=ok.jsonnet" refused "$(wrap apply -f=ok.jsonnet)"
-check "apply -f ok.jsonnet -f fwd.jsonnet (twice)" refused "$(wrap apply -f ok.jsonnet -f fwd.jsonnet)"
-check "apply -y -f ok.jsonnet extra (positional)" refused "$(wrap apply -y -f ok.jsonnet extra)"
-check "apply --unknown -f ok.jsonnet" refused "$(wrap apply --unknown -f ok.jsonnet)"
-check "apply -y -f ok.jsonnet -- x" refused "$(wrap apply -y -f ok.jsonnet -- x)"
-check "--verbose apply (unknown global flag)" refused "$(wrap --verbose apply -f ok.jsonnet)"
-check "edit (applies without the check)" refused "$(wrap edit)"
-check "unknown subcommand" refused "$(wrap frobnicate)"
-for s in diff test export debug apply; do
-  check "$s -f str.jsonnet (importstr)" refused "$(wrap "$s" -f str.jsonnet)"
-done
-check "diff -f bin.jsonnet (importbin)" refused "$(wrap diff -f bin.jsonnet)"
-check "debug -f up.jsonnet (import ../)" refused "$(wrap debug -f up.jsonnet)"
-check "export -f abs.jsonnet (absolute import outside)" refused "$(wrap export -f abs.jsonnet)"
-check "test -f deep.jsonnet (importstr one import down)" refused "$(wrap test -f deep.jsonnet)"
-check "diff -f viaLink.jsonnet (import of a link leaving the folder)" refused "$(wrap diff -f viaLink.jsonnet)"
-check "export -f tok.jsonnet (config is a link to a token)" refused "$(wrap export -f tok.jsonnet)"
-check "diff -f verbatim.jsonnet (unusual import syntax)" refused "$(wrap diff -f verbatim.jsonnet)"
-check "diff -f split.jsonnet (import split over lines)" refused "$(wrap diff -f split.jsonnet)"
-# An import that is a link: jsonnet resolves the next imports from the path as written, not from the link's target.
-mkdir -p "$cfg/sl/sub"
-printf "{ x: import 'a.libsonnet' }\n" >"$cfg/sl/top.jsonnet"
-printf "{ y: import 'c.libsonnet' }\n" >"$cfg/sl/sub/b.libsonnet"
-printf '{}\n' >"$cfg/sl/sub/c.libsonnet"
-printf '{ z: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/sl/c.libsonnet"
-ln -s sub/b.libsonnet "$cfg/sl/a.libsonnet"
-for s in export debug diff apply; do
-  check "$s: import of a link whose own imports resolve elsewhere" refused "$(STUB_RECORD_EXPORT=1 wrap "$s" -f sl/top.jsonnet)"
-done
-ln -s ok.jsonnet "$cfg/linked.jsonnet"
-check "diff -f linked.jsonnet (config is a link inside the folder)" refused "$(wrap diff -f linked.jsonnet)"
-printf "{ x: import 'sub/../gmailctl.libsonnet' }\n" >"$cfg/dotdot.jsonnet"
-check "diff -f dotdot.jsonnet (import path with ..)" refused "$(wrap diff -f dotdot.jsonnet)"
-check "diff -f sub/../ok.jsonnet (config path with ..)" refused "$(wrap diff -f sub/../ok.jsonnet)"
-printf "{ x: import './gmailctl.libsonnet' }\n" >"$cfg/dot.jsonnet"
-# A path with spaces must not make another import look already checked.
-mkdir -p "$cfg/sp/a $cfg/sp"
-printf '{}\n' >"$cfg/sp/a $cfg/sp/evil.libsonnet .libsonnet"
-printf '{ z: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/sp/evil.libsonnet"
-printf "local x = import 'a %s/sp/evil.libsonnet .libsonnet';\nimport 'evil.libsonnet'\n" "$cfg" >"$cfg/sp/seen.jsonnet"
-for s in export debug; do
-  check "$s: import path with spaces hiding another import" refused "$(STUB_RECORD_EXPORT=1 wrap "$s" -f sp/seen.jsonnet)"
-done
-printf '{}\n' >"$cfg/with space.jsonnet"
-check "diff -f 'with space.jsonnet' (config path with a space)" refused "$(wrap diff -f "with space.jsonnet")"
-printf "{ x: import 'a\tb.libsonnet' }\n" >"$cfg/tab.jsonnet"
-printf '{}\n' >"$cfg/a$(printf '\t')b.libsonnet"
-check "diff -f tab.jsonnet (import path with a tab)" refused "$(wrap diff -f tab.jsonnet)"
-check "diff -f dot.jsonnet (import ./file, as written = resolved)" ran "$(wrap diff -f dot.jsonnet)"
-check "diff -f /run/relay-secrets/gh_token" refused "$(wrap diff -f /run/relay-secrets/gh_token)"
-check "diff -f ok.jsonnet --context 5" ran "$(wrap diff -f ok.jsonnet --context 5)"
-check "diff on a forwarding config (read only)" ran "$(wrap diff -f fwd.jsonnet)"
-check "test -f nested.jsonnet" ran "$(wrap test -f nested.jsonnet)"
-check "debug --filename ok.jsonnet" ran "$(wrap debug --filename ok.jsonnet)"
-check "export -f ok.jsonnet -o out.xml" ran "$(STUB_RECORD_EXPORT=1 wrap export -f ok.jsonnet -o out.xml)"
-check "download -o current.jsonnet" ran "$(wrap download -o current.jsonnet)"
-check "download --unknown" refused "$(wrap download --unknown)"
-check "version" ran "$(wrap version)"
-check "--color=never version" ran "$(wrap --color=never version)"
-
-# --- 3b. jsonnet wrapper (evaluates a gmailctl config to JSON, for gcp-inbox-butler) ---------
 check "jsonnet wrapper names the real binary" yes \
   "$(grep -qx 'REAL=/usr/local/lib/jsonnet/jsonnet' "$relay/bin/jsonnet" 2>/dev/null && echo yes || echo no)"
 check "jsonnet wrapper names the shared check" yes \
@@ -303,32 +185,44 @@ check "jsonnet --ext-str-file x=/run/relay-secrets/gh_token ok.jsonnet" refused 
 check "jsonnet ok.jsonnet nested.jsonnet (two files)" refused "$(jn ok.jsonnet nested.jsonnet)"
 check "jsonnet (no file)" refused "$(jn)"
 check "jsonnet -- ok.jsonnet" refused "$(jn -- ok.jsonnet)"
+# An import that is a link: jsonnet resolves the next imports from the path as written, not from the link's target.
+mkdir -p "$cfg/sl/sub"
+printf "{ x: import 'a.libsonnet' }\n" >"$cfg/sl/top.jsonnet"
+printf "{ y: import 'c.libsonnet' }\n" >"$cfg/sl/sub/b.libsonnet"
+printf '{}\n' >"$cfg/sl/sub/c.libsonnet"
+printf '{ z: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/sl/c.libsonnet"
+ln -s sub/b.libsonnet "$cfg/sl/a.libsonnet"
+check "jsonnet sl/top.jsonnet (import of a link whose own imports resolve elsewhere)" refused "$(jn sl/top.jsonnet)"
+ln -s ok.jsonnet "$cfg/linked.jsonnet"
+check "jsonnet linked.jsonnet (config is a link inside the folder)" refused "$(jn linked.jsonnet)"
+printf "{ x: import 'sub/../gmailctl.libsonnet' }\n" >"$cfg/dotdot.jsonnet"
+check "jsonnet dotdot.jsonnet (import path with ..)" refused "$(jn dotdot.jsonnet)"
+check "jsonnet sub/../ok.jsonnet (config path with ..)" refused "$(jn sub/../ok.jsonnet)"
+printf "{ x: import './gmailctl.libsonnet' }\n" >"$cfg/dot.jsonnet"
+# A path with spaces must not make another import look already checked.
+mkdir -p "$cfg/sp/a $cfg/sp"
+printf '{}\n' >"$cfg/sp/a $cfg/sp/evil.libsonnet .libsonnet"
+printf '{ z: importstr "/run/relay-secrets/gh_token" }\n' >"$cfg/sp/evil.libsonnet"
+printf "local x = import 'a %s/sp/evil.libsonnet .libsonnet';\nimport 'evil.libsonnet'\n" "$cfg" >"$cfg/sp/seen.jsonnet"
+printf '{}\n' >"$cfg/with space.jsonnet"
+check "jsonnet with space.jsonnet (config path with a space)" refused "$(jn "with space.jsonnet")"
+printf "{ x: import 'a\tb.libsonnet' }\n" >"$cfg/tab.jsonnet"
+printf '{}\n' >"$cfg/a$(printf '\t')b.libsonnet"
+check "jsonnet tab.jsonnet (import path with a tab)" refused "$(jn tab.jsonnet)"
+check "jsonnet abs.jsonnet (absolute import outside the folder)" refused "$(jn abs.jsonnet)"
+check "jsonnet verbatim.jsonnet (unusual import syntax)" refused "$(jn verbatim.jsonnet)"
+check "jsonnet split.jsonnet (import split over lines)" refused "$(jn split.jsonnet)"
+check "jsonnet dot.jsonnet (import ./file, as written = resolved)" ran "$(jn dot.jsonnet)"
+check "jsonnet /run/relay-secrets/gh_token" refused "$(jn /run/relay-secrets/gh_token)"
 
-# --- 4. relay-gmailctl-link ------------------------------------------------------------------
-link="$relay/bin/relay-gmailctl-link"
-mkdir -p "$work/lhome" "$work/sec"
-printf '{}' >"$work/sec/gmailctl_credentials"
-out1=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || out1="rc!=0 $out1"
-check "link created" "$work/sec/gmailctl_credentials" "$(readlink "$work/lhome/.gmailctl/credentials.json" 2>/dev/null || echo none)"
-check "  ...silently" "" "$out1"
-check "  ...folder mode 700" 700 "$(stat -c %a "$work/lhome/.gmailctl" 2>/dev/null || stat -f %Lp "$work/lhome/.gmailctl" 2>/dev/null)"
-out2=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || out2="rc!=0 $out2"
-check "second run silent (idempotent)" "" "$out2"
-mkdir -p "$work/lhome/.gmailctl"
-rm -f "$work/lhome/.gmailctl/credentials.json"
-printf 'real' >"$work/lhome/.gmailctl/credentials.json"
-out3=$(HOME="$work/lhome" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || true
-check "a real file is kept" real "$(cat "$work/lhome/.gmailctl/credentials.json" 2>/dev/null)"
-check "  ...with a warning" yes "$([[ $out3 == *warning* ]] && echo yes || echo no)"
-out4=$(HOME="$work/lhome2" bash "$link" "$work/sec/missing" 2>&1) || out4="rc!=0 $out4"
-mkdir -p "$work/lhome3" "$work/elsewhere"
-ln -s "$work/elsewhere" "$work/lhome3/.gmailctl"
-out5=$(HOME="$work/lhome3" bash "$link" "$work/sec/gmailctl_credentials" 2>&1) || true
-check "home .gmailctl is a link: nothing linked" none "$([ -e "$work/elsewhere/credentials.json" ] || [ -L "$work/elsewhere/credentials.json" ] && echo linked || echo none)"
-check "  ...with a warning" yes "$([[ $out5 == *warning* ]] && echo yes || echo no)"
-check "no secret: nothing created, silent" "none" "$([ -e "$work/lhome2/.gmailctl" ] && echo created || echo none)$out4"
+# --- 4. gmailctl removed (#68) --------------------------------------------------------------------
+check "no gmailctl in the image, its scripts or the start of the relay" none \
+  "$(ls "$relay/bin/gmailctl" "$relay/bin/relay-gmailctl-link" 2>/dev/null; grep -lE 'mbrt/gmailctl|relay-gmailctl-link' "$relay/Dockerfile" "$relay/bin/relay-loop" || echo none)"
+check "no managed rule for its commands" 0 "$(jq '[.permissions | (.ask, .allow, .deny)[] | select(startswith("Bash(gmailctl"))] | length' "$settings")"
+check "relay-loop never exports a leftover gmailctl_credentials secret" yes \
+  "$(grep -q 'oauth_token | gh_token | gmailctl_credentials |' "$relay/bin/relay-loop" && echo yes || echo no)"
 
-# --- 4b. relay-inbox-butler-link (same contract as relay-gmailctl-link) ------------------------
+# --- 4b. relay-inbox-butler-link (the OAuth client, a link to the secret) ------------------------
 ib="$relay/bin/relay-inbox-butler-link"
 mkdir -p "$work/ibhome" "$work/ibsec"
 printf '{}' >"$work/ibsec/inbox_butler_credentials"

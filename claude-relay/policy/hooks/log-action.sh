@@ -16,7 +16,7 @@ KEEP=${RELAY_LOG_KEEP:-5}                 # actions.jsonl.1 … .5
 JQ_MASK='
   def sensitive: test("(?i)(pass(wd|word)?|pwd|secret|token|api[_-]?key|apikey|authorization|cookie|credential)");
   # Values of the secrets the relay holds, whatever their shape: environment (names in RELAY_SECRET_NAMES, set by
-  # relay-loop) and $extra (read from secret files by secret_values), each also XML-escaped (gmailctl export),
+  # relay-loop) and $extra (read from secret files by secret_values), each also XML-escaped,
   # URL-encoded and JSON-escaped.
   def xmlesc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\""; "&#34;") | gsub("\u0027"; "&#39;");
   def byvalue:
@@ -41,7 +41,7 @@ JQ_MASK='
          elif type == "string" then mask else . end);
 '
 
-# Secrets held in files rather than in the environment: the OAuth client secrets and user tokens of gmailctl and
+# Secrets held in files rather than in the environment: the OAuth client secrets and user tokens of gmailctl (removed, files may remain) and
 # gcp-inbox-butler. Printed
 # as a JSON array of strings (empty if none), only into jq's arguments.
 secret_values() {

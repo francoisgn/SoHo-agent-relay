@@ -24,7 +24,7 @@ mount=()
 [ -z "$claude_dir" ] || mount=(-v "$claude_dir:/opt/claude-code:ro")
 docker run --rm -i --platform linux/amd64 --network none --read-only --tmpfs /tmp ${mount[@]+"${mount[@]}"} \
   --cap-drop ALL --security-opt no-new-privileges --entrypoint bash "$image" -s -- \
-  "${claude_dir:+$claude_version}" "$(arg JSONNET_VERSION)" "$(arg GMAILCTL_VERSION)" "$(arg ACME_SH_VERSION)" <<'IN'
+  "${claude_dir:+$claude_version}" "$(arg JSONNET_VERSION)" "$(arg ACME_SH_VERSION)" <<'IN'
 set -euo pipefail
 failed=0
 check() { # <label> <expected substring> <command…>
@@ -38,8 +38,8 @@ if [ -n "$1" ]; then
   check "claude not writable" "" sh -c '! touch /opt/claude-code/claude'
 fi
 check "jsonnet (wrapper)" "v$2" jsonnet --version
-check "gmailctl (binary)" "$3" /usr/local/lib/gmailctl/gmailctl version
-check "acme.sh" "$4" env HOME=/tmp /opt/acme.sh/acme.sh --version
+check "no gmailctl" "" sh -c '! command -v gmailctl && test ! -e /usr/local/lib/gmailctl'
+check "acme.sh" "$3" env HOME=/tmp /opt/acme.sh/acme.sh --version
 check "gh (binary)" "gh version" env HOME=/tmp /usr/local/lib/gh/gh --version
 check "inbox-butler (import)" "" env PYTHONPATH=/usr/local/lib/inbox-butler python3 -B -c 'import inbox_butler'
 check "tesseract fra" "fra" tesseract --list-langs

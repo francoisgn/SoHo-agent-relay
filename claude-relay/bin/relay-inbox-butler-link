@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Links gcp-inbox-butler's OAuth client into its config folder: ~/.config/inbox-butler/credentials.json -> the secret
 # (default /run/relay-secrets/inbox_butler_credentials), so a client pushed by set-secret.sh is used without a copy,
-# never as a file the relay could read. Same contract as relay-gmailctl-link: called by relay-loop at start,
+# never as a file the relay could read. Called by relay-loop at start,
 # idempotent and silent when done, never replaces a real file (warning on stderr), does nothing without the secret.
 # The user token (~/.config/inbox-butler/token.json, 600, written by `inbox-butler auth`, run by the operator) is not
 # touched.

@@ -42,7 +42,7 @@ RUN echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io \
  && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* /etc/dpkg/dpkg.cfg.d/99-relay-unsafe-io
 
-# gh: the real binary moves to /usr/local/lib/gh (0711, as gmailctl and jsonnet); `gh` on the PATH is the wrapper
+# gh: the real binary moves to /usr/local/lib/gh (0711, as jsonnet); `gh` on the PATH is the wrapper
 # bin/gh (#47), which refuses what stays with the operator (merge, repository settings, keys, secrets, workflows,
 # aliases, extensions) from the final arguments, whatever the spelling of the command line. gh's configuration is a
 # root-owned read-only directory (no alias the relay could write), set by the wrapper.
@@ -69,25 +69,10 @@ RUN curl -fsSL -o /tmp/acme.tar.gz \
  && chmod 0755 /opt/acme.sh/acme.sh \
  && rm -f /tmp/acme.tar.gz
 
-# gmailctl: a static Go binary in /usr/local/lib/gmailctl; `gmailctl` on the PATH is the wrapper bin/gmailctl, which
-# refuses an apply that forwards or deletes mail. Its state (OAuth token, filters config) lives in the persistent
-# home (~/.gmailctl); its OAuth client is linked from /run/relay-secrets by bin/relay-loop. The folder is 0711: the
-# relay can run the binary by its full name (the wrapper does) but cannot list the folder, so no glob reaches it.
-# Official release archive, linux_amd64 (the NAS is x86_64), SHA-256 from the release's checksums.txt: bump both.
-ARG GMAILCTL_VERSION=0.13.0
-ARG GMAILCTL_SHA256=a1d483cf4276f00eb9e4923a1db69ed8fe4b5880448e1021437bf74fa7b100b7
-RUN curl -fsSL -o /tmp/gmailctl.tar.gz \
-      "https://github.com/mbrt/gmailctl/releases/download/v${GMAILCTL_VERSION}/gmailctl_${GMAILCTL_VERSION}_linux_amd64.tar.gz" \
- && echo "${GMAILCTL_SHA256}  /tmp/gmailctl.tar.gz" | sha256sum -c - \
- && install -d -m 0711 /usr/local/lib/gmailctl \
- && tar -xzf /tmp/gmailctl.tar.gz -C /usr/local/lib/gmailctl gmailctl \
- && chown root:root /usr/local/lib/gmailctl/gmailctl \
- && chmod 0755 /usr/local/lib/gmailctl/gmailctl \
- && rm -f /tmp/gmailctl.tar.gz
-
-# jsonnet: the go-jsonnet binary in /usr/local/lib/jsonnet (0711, as gmailctl); `jsonnet` on the PATH is the wrapper
-# bin/jsonnet, which evaluates one config whose imports pass relay-jsonnet-check (no importstr, nothing outside the
-# config's folder), so the relay cannot read the OAuth files through it.
+# jsonnet: the go-jsonnet binary in /usr/local/lib/jsonnet (0711: the relay can run it by its full name, as the wrapper
+# does, but cannot list the folder); `jsonnet` on the PATH is the wrapper bin/jsonnet, which evaluates one config whose
+# imports pass relay-jsonnet-check (no importstr, nothing outside the config's folder), so the relay cannot read the
+# OAuth files through it.
 # Official release archive (#41), linux_amd64, SHA-256 from the release's checksums.txt: bump both.
 ARG JSONNET_VERSION=0.22.0
 ARG JSONNET_SHA256=e87a93ea44e34da92c15636205c7f2240bf3ac92d00ccb855dbb4e7e03ea6941

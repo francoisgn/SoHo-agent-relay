@@ -247,8 +247,9 @@ fi
 if grep -Eq '/var/run/docker\.sock|/run/relay-secrets|\.credentials\.json|claude-relay/(app|logs|secrets)|/etc/claude-code/(hooks|managed)|\.claude/channels|\.acme-relay' <<<"$cmd"; then
   deny "access to the relay's own credentials, policy, audit log or deployed files"
 fi
-# Gmail (gmailctl): its OAuth client (a link to /run/relay-secrets) and its user token live in ~/.gmailctl. Only
-# gmailctl reads them. Allowed: a plain `.gmailctl/<name>.jsonnet` or `.libsonnet` path (the filters config); refused:
+# gmailctl was removed from the image, but its OAuth client (a link to /run/relay-secrets) and its user token may remain
+# in ~/.gmailctl, in the persistent home, until the operator deletes them. Allowed: a plain
+# `.gmailctl/<name>.jsonnet` or `.libsonnet` path (the filters config); refused:
 # any other mention of `.gmailctl` (the folder, `.`, braces, escapes, globs), a `.gmail…` glob, any `token.json`, a
 # hidden-folder glob in a home, and a recursive search over a whole home.
 gm=$(sed -E 's#\.gmailctl/+[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(jsonnet|libsonnet)([[:space:]"'"'"';&|)]|$)#gm-config\2#g' <<<"$cmd") || gm=$cmd
@@ -256,7 +257,7 @@ gm=$(sed -E 's#\.gmailctl/+[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(jsonnet|libsonnet)([[:
 H='(~|\$HOME|\$\{HOME\}|/home/[^/[:space:]"'"'"']+|/home)'
 if grep -Eq '\.gmailctl|\.gmail[^[:space:]/]*[][*?{}\\]|token\.json' <<<"$gm" \
   || grep -Eq "${H}/+\.[^/[:space:]]*[][*?{}\\\\]" <<<"$cmd"; then
-  deny "access to gmailctl's OAuth client or token (~/.gmailctl). Run gmailctl itself; only ~/.gmailctl/<name>.jsonnet or .libsonnet may be named"
+  deny "access to an OAuth client or token (~/.gmailctl, token.json). Only ~/.gmailctl/<name>.jsonnet or .libsonnet may be named"
 fi
 # gcp-inbox-butler: its OAuth client (a link to /run/relay-secrets) and its user token live in ~/.config/inbox-butler.
 # Only the tool reads them. Refused: any mention of that folder, a glob right under .config (it could reach it), and
@@ -270,14 +271,9 @@ if { grep -Eq "${B}(grep|egrep|fgrep)[[:space:]]+([^;&|]*[[:space:]])?(-[a-zA-Z]
   && grep -Eq "[[:space:]\"'=]${H}/?([[:space:]\"';&|)]|\$)" <<<"$cmd"; then
   deny "a search over a whole home reads the relay's credentials. Search a subfolder"
 fi
-# The real gmailctl binary skips the wrapper's mail rules (no forward, no delete): only the wrapper runs it.
-if grep -Eq '/usr/local/lib/gmailctl' <<<"$cmd"; then
-  deny "the real gmailctl binary skips the relay's mail checks. Run 'gmailctl'"
-fi
-# Same for jsonnet (#41): the real binary would evaluate importstr of any file; only the wrapper runs it. Also by a
+# jsonnet (#41): the real binary would evaluate importstr of any file; only the wrapper runs it. Also by a
 # relative path (`cd /usr/local/lib && ./jsonnet/jsonnet`, `./jsonnet` inside its folder), review of #42. Limit:
-# quoting or variables can still spell it (the 0711 folder and the classifier are the other layers). gmailctl keeps
-# the literal path only (operator's decision B, #27).
+# quoting or variables can still spell it (the 0711 folder and the classifier are the other layers).
 if grep -Eq '/usr/local/lib/jsonnet|lib/+jsonnet|(^|[^A-Za-z0-9_.~-])(\./+)?jsonnet/|\./+jsonnet([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real jsonnet binary skips the relay's import check. Run 'jsonnet <file.jsonnet>'"
 fi
@@ -285,16 +281,14 @@ fi
 if grep -Eq '/usr/local/lib/gh|lib/+gh/|(^|[^A-Za-z0-9_.~-])(\./+)?gh/+gh([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+gh([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real gh binary skips the relay's refusals. Run 'gh'"
 fi
-# gmailctl (operator's decision B, 2026-12-17): only its writes are confirmed, when written plainly in command position
-# (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper such as sudo/env/xargs/command,
-# or inside `sh -c '…'`): `gmailctl [--config …|--color …] apply|edit|init`, also /usr/local/bin/gmailctl. Reads
-# (diff, test, export, download, debug, version, help, --help) and any mention of gmailctl in text (notes, heredocs,
-# grep, echo) run without confirmation. Known limit, accepted: an unusual spelling (quotes, a variable, an assignment,
-# another path to a binary) is not recognised here, and the wrapper's refusals (forward, delete, files read by the
-# config) hold only when the wrapper runs. Layers and limits: README, « Gmail : couches de contrôle ».
+# gcp-inbox-butler (operator's decision B, 2026-12-17, first taken for gmailctl): only its writes are confirmed, when
+# written plainly in command position (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
+# such as sudo/env/xargs/command, or inside `sh -c '…'`): `filters apply`, `auth`, and `mcp` (Claude Code starts that
+# server itself; by hand it would take a filters_apply on stdin, #64). Its other commands (the tool itself refuses to
+# send, delete, trash or forward) and any mention of it in text (notes, heredocs, grep, echo) run without confirmation.
+# Known limit, accepted: an unusual spelling (quotes, a variable, an assignment, another path) is not recognised here.
+# Layers and limits: README, « Gmail : couches de contrôle ».
 CP0="(^|[;&|(\`]|[{!][[:space:]]|(then|do|else)[[:space:]]|(ba|da|z|k)?sh[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*c[[:space:]]+[\"']|(sudo|relay-root|xargs|exec|env|nohup|nice|time|timeout|command|builtin|watch)[[:space:]]+${O})[[:space:]]*"
-# Plain assignments before the command (`X=1 gmailctl apply`) and a quoted subcommand (`gmailctl 'apply'`) are seen.
-GMW="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(/usr/local/bin/)?gmailctl[[:space:]]+((--config[[:space:]]+[^[:space:];&|]+|--config=[^[:space:];&|]+|--color([[:space:]]+|=)[a-z]+|--color)[[:space:]]+)*[\"']?(apply|edit|init)([[:space:];&|)\"'\`]|\$)"
 # The body of a heredoc with a quoted delimiter written into a file by cat or tee (`cat > notes.md <<'EOF'`) is text,
 # never run: left out of this check. A heredoc piped, substituted or given to anything else (a shell, python…) is read.
 gmt=$(awk '
@@ -306,12 +300,7 @@ gmt=$(awk '
     if ($0 ~ /[|`]|\$\(/ || (t ~ /cat/ && $0 !~ />/)) next
     sub(/.*<<-?[[:space:]]*["\047]/, "", t); sub(/["\047]$/, "", t); d = t
   }' <<<"$cmd") || gmt=$cmd
-if grep -Eq "$GMW" <<<"$gmt"; then
-  ask "gmailctl apply/edit/init changes the Gmail filters, labels or authorisation: check the diff first"
-fi
-# gcp-inbox-butler: same decision, same limits. Confirmed: `filters apply`, `auth`, and `mcp` (Claude Code
-# starts that server itself; by hand it would take a filters_apply on stdin, #64). Its other commands are free (the
-# tool itself refuses to send, delete, trash or forward).
+# Plain assignments before the command (`X=1 inbox-butler auth`) and a quoted subcommand are seen.
 IBW="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(/usr/local/bin/)?inbox-butler[[:space:]]+(--json[[:space:]]+)*[\"']?(auth|mcp|filters[\"']?[[:space:]]+(--json[[:space:]]+)*[\"']?apply)([[:space:];&|)\"'\`]|\$)"
 if grep -Eq "$IBW" <<<"$gmt"; then
   ask "inbox-butler filters apply / auth / mcp can change the Gmail filters, labels or authorisation: check the diff first"

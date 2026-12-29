@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# relay-jsonnet-check <file.jsonnet>: checks a jsonnet config before gmailctl or jsonnet evaluates it, and prints its
-# absolute path as written (the path to pass on). Used by the gmailctl and jsonnet wrappers (bin/gmailctl, bin/jsonnet).
+# relay-jsonnet-check <file.jsonnet>: checks a jsonnet config before jsonnet evaluates it, and prints its
+# absolute path as written (the path to pass on). Used by the jsonnet wrapper (bin/jsonnet).
 # The file and everything it imports: real files, .jsonnet / .libsonnet, inside the config's folder, no importstr or
 # importbin, every `import` a plain quoted path, no `..`, no link, no space or control character. Fails closed.
 # Limit: the files are checked, then read again by the evaluator (time of check, time of use). Not a security
-# boundary on its own: guard-bash refuses commands that name the real binaries.
+# boundary on its own: guard-bash refuses commands that name the real binary.
 set -euo pipefail
 
 ko() {
@@ -17,9 +17,9 @@ file=$1
 resolve() { # <path> -> absolute path with links resolved, or nothing
   realpath "$1" 2>/dev/null || true
 }
-# Every file is checked at the path gmailctl (jsonnet) will read, as written: no `..` component, no link anywhere on
+# Every file is checked at the path jsonnet will read, as written: no `..` component, no link anywhere on
 # the path (the written path must be its own resolved path), so the next imports resolve from the same folder here
-# and in gmailctl. Relative paths start from the physical working directory.
+# and in jsonnet. Relative paths start from the physical working directory.
 as_written() { # <path> -> the absolute path as written, `.` components and repeated slashes removed
   local p=$1
   case "$p" in /*) ;; *) p="$(pwd -P)/$p" ;; esac

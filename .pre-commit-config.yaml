@@ -77,11 +77,11 @@ repos:
         language: system
         files: ^claude-relay/(bin/relay-login-status|bin/relay-login-watch|bin/relay-alert|tests/test-login.sh)
         pass_filenames: false
-      - id: relay-mail-tests     # mail rules: guard-mail hook and gmailctl wrapper
+      - id: relay-mail-tests     # mail rules: guard-mail hook, jsonnet and inbox-butler wrappers
         name: claude-relay mail rules
         entry: claude-relay/tests/test-mail.sh
         language: system
-        files: ^claude-relay/(bin/gmailctl|bin/relay-gmailctl-link|policy/|tests/)
+        files: ^claude-relay/(Dockerfile|bin/|policy/|tests/)
         pass_filenames: false
       - id: relay-deploy-tests   # deploy.sh: CI image or host build, Claude Code download (stubs, no network)
         name: claude-relay deploy modes

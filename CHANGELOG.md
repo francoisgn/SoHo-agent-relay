@@ -5,6 +5,12 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ## Unreleased
 
+### Removed
+
+- gmailctl (#68), replaced by inbox-butler for the Gmail filters and labels: binary, wrapper, OAuth client link, command
+  rules and docs. `jsonnet` stays. Its leftovers on the host (`~/.gmailctl`, the `gmailctl_credentials` secret) are still
+  refused and masked; the operator deletes them and revokes its access (README, « Gmail (inbox-butler) »).
+
 ### Changed
 
 - Claude Code is no longer in the image (#66): the image is public and Claude Code is not open source. `deploy.sh`

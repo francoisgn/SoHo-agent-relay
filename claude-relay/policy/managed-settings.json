@@ -42,6 +42,8 @@
       "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
       "Read(~/.gmailctl/credentials.json)",
       "Read(~/.gmailctl/token.json)",
+      "Read(~/.config/inbox-butler/credentials.json)",
+      "Read(~/.config/inbox-butler/token.json)",
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude/settings.local.json)",
       "Edit(~/.claude/CLAUDE.md)",
@@ -67,7 +69,9 @@
       "Edit(~/.config/gh/**)",
       "Edit(~/.gitconfig)",
       "Edit(~/.gmailctl/credentials.json)",
-      "Edit(~/.gmailctl/token.json)"
+      "Edit(~/.gmailctl/token.json)",
+      "Edit(~/.config/inbox-butler/credentials.json)",
+      "Edit(~/.config/inbox-butler/token.json)"
     ],
     "ask": [
       "Bash(unifi post *)",
@@ -85,19 +89,10 @@
       "Bash(*--insecure*)",
       "Bash(curl * https://api.gandi.net/* -X *)",
       "Bash(curl -X * https://api.gandi.net/*)",
-      "Bash(gmailctl apply*)",
-      "Bash(gmailctl edit*)",
-      "Bash(gmailctl init*)",
       "mcp__inbox-butler__gmail_filters_apply"
     ],
     "allow": [
       "Bash(unifi get *)",
-      "Bash(gmailctl diff*)",
-      "Bash(gmailctl test*)",
-      "Bash(gmailctl export*)",
-      "Bash(gmailctl download*)",
-      "Bash(gmailctl debug*)",
-      "Bash(gmailctl version*)",
       "Bash(jsonnet *)",
       "mcp__claude_ai_Gmail__label_thread",
       "mcp__claude_ai_Gmail__unlabel_thread",

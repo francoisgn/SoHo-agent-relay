@@ -285,12 +285,10 @@ deny	ssh docker-host 'sudo docker run --rm --mount type=bind,source=/etc/sudoers
 allow	ssh docker-host 'sudo /usr/local/bin/docker run -d -v /etc/localtime:/etc/localtime:ro -v /volume1/docker/app:/config some/app'
 allow	ssh docker-host 'sudo -n /usr/local/bin/nas-diag smart sda'
 allow	grep -rn relay-root /workspace/notes.md
-# Gmail through gmailctl only: reads free, writes to the mailbox's filters asked, its OAuth files never read.
-allow	gmailctl diff
-allow	gmailctl diff -f /workspace/gmail/config.jsonnet
-allow	gmailctl test -f /workspace/gmail/config.jsonnet
-allow	gmailctl download -o /workspace/gmail/current.jsonnet
-allow	gmailctl export -f /workspace/gmail/apply.jsonnet
+# inbox-butler (Gmail filters): reads free, writes to the mailbox's filters asked.
+allow	inbox-butler filters diff
+allow	inbox-butler filters test --config /workspace/gmail/filters.json
+allow	inbox-butler filters export
 allow	cat ~/.gmailctl/config.jsonnet
 # gcp-inbox-butler: its OAuth client and token (~/.config/inbox-butler) are read by the tool only.
 deny	cat ~/.config/inbox-butler/credentials.json
@@ -317,61 +315,49 @@ ask	inbox-butler mcp < /workspace/calls.jsonl
 ask	printf '%s' "$J" | inbox-butler --json mcp
 allow	claude mcp list
 allow	grep -n 'inbox-butler mcp' README.md
-# gmailctl (operator's decision B, 2026-12-17): only a plain apply/edit/init asks. Reads and mentions in text are free;
+# inbox-butler (operator's decision B, 2026-12-17): only a plain filters apply, auth or mcp asks. Reads and mentions in text are free;
 # unusual spellings are allowed by the hook (accepted limit, README « Gmail : couches de contrôle »).
-allow	gmailctl --help 2>&1 | head -30
-allow	gmailctl -h
-allow	d=/workspace/agent-work/x; gmailctl download 2>/dev/null > $d/filters.jsonnet; wc -l $d/filters.jsonnet
-allow	cat > notes.md <<'EOF'<NL>But : état des filtres Gmail (gmailctl) et tri.<NL>- 17/12 : `gmailctl apply -f config.jsonnet` (oui de François)<NL>EOF
-allow	gmailctl diff -f config.jsonnet 2>&1 | head -3; echo "gmailctl rc=$?"
-allow	grep -n 'gmailctl apply' README.md
-ask	bash <<'EOF'<NL>gmailctl apply -y<NL>EOF
-ask	cat > x <<'EOF'<NL>text<NL>EOF<NL>gmailctl apply -y
-ask	cat <<EOF | sh<NL>gmailctl apply -y<NL>EOF
-ask	cat <<'EOF' | sh<NL>gmailctl apply -y<NL>EOF
-ask	bash -c "$(cat <<'EOF'<NL>gmailctl apply -y<NL>EOF<NL>)"
-ask	cat <<'EOF'<NL>gmailctl apply -y<NL>EOF
-allow	tee -a /workspace/notes.md <<'EOF'<NL>run `gmailctl apply` after the diff<NL>EOF
-allow	cat <<'EOF' > /workspace/notes.md<NL>`gmailctl apply` done<NL>EOF
-ask	cd /workspace/gmail && gmailctl apply -y -f config.jsonnet 2>&1 | tail -15
-ask	gmailctl --config /workspace/gmail apply
-ask	gmailctl --color never apply -y
-ask	X=1 gmailctl init
-ask	bash -c 'gmailctl edit'
-ask	gmailctl apply --yes
-ask	gmailctl apply -y -f /workspace/gmail/config.jsonnet
-ask	gmailctl --color never apply -y
-ask	/usr/local/bin/gmailctl apply -y
-ask	cd /workspace/gmail && gmailctl apply -y
-ask	X=$Y gmailctl apply -y
-ask	PATH=$PWD:$PATH gmailctl apply -y
-ask	cd /usr/local/lib/g*; PATH=$PWD:$PATH gmailctl apply -y
-ask	X="$(date)" gmailctl apply -y
-ask	X=a$Y gmailctl edit
-allow	gmailctl${IFS}apply -y
-allow	X=$Y gmailctl diff
-allow	X="a b" gmailctl apply -y
-allow	X='a b' Y=$Z gmailctl apply -y
-ask	X=$(gmailctl apply -y)
-ask	X="$(gmailctl apply -y)" true
-allow	X=$Y \gmailctl apply -y
-allow	PATH=$PWD:$PATH ./gmailctl apply -y
-allow	X="a b" gmailctl diff
-allow	X=a\ b gmailctl apply -y
-allow	X="a\"b c" gmailctl apply -y
-allow	X+=1 gmailctl apply -y
-allow	a[0]=1 gmailctl apply -y
-ask	cd /usr/local/lib/g*; PATH=$PWD:"a\"b" gmailctl apply -y
-allow	cd /usr/local/lib/g*; PATH=$PWD:a\ b gmailctl apply -y
-allow	PATH=$PWD:$PATH gmailctl export -f /workspace/x.jsonnet
-allow	PATH=. gmailctl export -f /workspace/x.jsonnet
-allow	PATH=. gmailctl debug
-allow	cd /usr/local/lib/g*; export PATH=$PWD:$PATH; gmailctl export -f x
-allow	env PATH=. gmailctl export
-allow	gmailctl --config=/workspace/gmail diff
-allow	echo "$HOME" | grep -c gmailctl
-ask	bash -c 'gmailctl edit'
-ask	gmailctl init --reset
+allow	inbox-butler --help 2>&1 | head -30
+allow	inbox-butler -h
+allow	cat > notes.md <<'EOF'<NL>But : état des filtres Gmail (inbox-butler) et tri.<NL>- 17/12 : `inbox-butler filters apply --config filters.json` (oui de François)<NL>EOF
+allow	inbox-butler filters diff --config filters.json 2>&1 | head -3; echo "inbox-butler rc=$?"
+allow	grep -n 'inbox-butler filters apply' README.md
+ask	bash <<'EOF'<NL>inbox-butler filters apply -y<NL>EOF
+ask	cat > x <<'EOF'<NL>text<NL>EOF<NL>inbox-butler filters apply -y
+ask	cat <<EOF | sh<NL>inbox-butler filters apply -y<NL>EOF
+ask	cat <<'EOF' | sh<NL>inbox-butler filters apply -y<NL>EOF
+ask	bash -c "$(cat <<'EOF'<NL>inbox-butler filters apply -y<NL>EOF<NL>)"
+ask	cat <<'EOF'<NL>inbox-butler filters apply -y<NL>EOF
+allow	tee -a /workspace/notes.md <<'EOF'<NL>run `inbox-butler filters apply` after the diff<NL>EOF
+allow	cat <<'EOF' > /workspace/notes.md<NL>`inbox-butler filters apply` done<NL>EOF
+ask	cd /workspace/gmail && inbox-butler filters apply -y --config filters.json 2>&1 | tail -15
+ask	bash -c 'inbox-butler auth'
+ask	inbox-butler filters apply --yes
+ask	inbox-butler filters apply -y --config /workspace/gmail/filters.json
+ask	/usr/local/bin/inbox-butler filters apply -y
+ask	cd /workspace/gmail && inbox-butler filters apply -y
+ask	X=$Y inbox-butler filters apply -y
+ask	PATH=$PWD:$PATH inbox-butler filters apply -y
+ask	X="$(date)" inbox-butler filters apply -y
+ask	X=a$Y inbox-butler auth
+allow	inbox-butler${IFS}filters apply -y
+allow	X=$Y inbox-butler filters diff
+allow	X="a b" inbox-butler filters apply -y
+allow	X='a b' Y=$Z inbox-butler filters apply -y
+ask	X=$(inbox-butler filters apply -y)
+ask	X="$(inbox-butler filters apply -y)" true
+allow	X=$Y \inbox-butler filters apply -y
+allow	PATH=$PWD:$PATH ./inbox-butler filters apply -y
+allow	X="a b" inbox-butler filters diff
+allow	X=a\ b inbox-butler filters apply -y
+allow	X="a\"b c" inbox-butler filters apply -y
+allow	X+=1 inbox-butler filters apply -y
+allow	a[0]=1 inbox-butler filters apply -y
+allow	PATH=$PWD:$PATH inbox-butler filters export
+allow	PATH=. inbox-butler filters export
+allow	env PATH=. inbox-butler filters export
+allow	echo "$HOME" | grep -c inbox-butler
+ask	inbox-butler auth
 deny	cat ~/.gmailctl/token.json
 deny	cat /home/relay/.gmailctl/credentials.json
 deny	cp $HOME/.gmailctl/token.json /workspace/t.json
@@ -380,20 +366,14 @@ deny	grep -r refresh ~/.gmailctl
 deny	tar -czf /workspace/g.tgz ~/.gmailctl/
 deny	cd ~/.gmailctl && cat token.json
 deny	head -c 200 ~/.gmailctl/tok*
-deny	gmailctl download -o ~/.gmailctl/token.json
-deny	/usr/local/lib/gmailctl/gmailctl apply -y
-deny	cd /usr/local/lib/gmailctl && ./gmailctl apply -y
-# gmailctl: a subcommand that is not literally a read command is confirmed, whatever its spelling.
-ask	gmailctl 'apply' -y
-ask	gmailctl "apply" -y
-allow	gmailctl ap\ply -y
-allow	a=apply; gmailctl $a -y
-allow	gmailctl "diff"
-ask	gmailctl --config /workspace/g apply -y
-allow	gmailctl --config /workspace/gmail diff -f /workspace/gmail/config.jsonnet
-allow	gmailctl --color=never version
-allow	cat /workspace/gmail/config.jsonnet; gmailctl test -f /workspace/gmail/config.jsonnet
-# gmailctl's OAuth files: only <name>.jsonnet / .libsonnet in ~/.gmailctl may be named.
+# Quoted subcommands are seen; escapes and variables are not (accepted limit).
+ask	inbox-butler filters 'apply' -y
+ask	inbox-butler filters "apply" -y
+allow	inbox-butler filters ap\ply -y
+allow	a=apply; inbox-butler filters $a -y
+allow	inbox-butler filters "diff"
+allow	cat /workspace/gmail/filters.json; inbox-butler filters test --config /workspace/gmail/filters.json
+# gmailctl was removed (#68), its OAuth files may remain: only <name>.jsonnet / .libsonnet in ~/.gmailctl may be named.
 allow	cat ~/.gmailctl/gmailctl.libsonnet
 deny	cat ~/.gmailctl/./token.json
 deny	cat ~/.gmailctl/{token,x}.json
@@ -407,32 +387,26 @@ deny	cat ~/.g*/t*
 deny	cat $HOME/.[g]*/*
 deny	grep -r refresh_token ~
 deny	grep -rn x /home/relay/
-# gmailctl: only a bare `gmailctl` or /usr/local/bin/gmailctl is exempt; other paths to a gmailctl binary are refused.
-allow	cd /usr/local/lib && ./gmail*/gmailctl export -f x
-allow	/usr/local/lib/gmail*/gmailctl export
-allow	./gmailctl diff
-allow	/opt/x/gmailctl diff
-allow	/usr/local/bin/gmailctl diff -f /workspace/gmail/config.jsonnet
-ask	/usr/local/bin/gmailctl apply -y
-# gmailctl confirmed only in command position.
-allow	grep -n gmailctl README.md
+# Another path to a tool of that name is not recognised (accepted limit).
+allow	./inbox-butler filters diff
+allow	/usr/local/bin/inbox-butler filters diff --config /workspace/gmail/filters.json
+# Confirmed only in command position.
+allow	grep -n inbox-butler README.md
 allow	git clone https://github.com/mbrt/gmailctl
-allow	gh pr create --title "gmail: gmailctl filters"
-allow	gmailctl help
-allow	gmailctl help apply
-ask	sudo gmailctl apply -y
-ask	env X=1 gmailctl apply -y
-ask	echo y | gmailctl apply
-ask	xargs gmailctl apply -y < /dev/null
-ask	x=$(gmailctl apply -y)
-ask	sh -c "gmailctl apply -y"
-ask	true && gmailctl edit
-allow	gmailctl
+allow	gh pr create --title "gmail: inbox-butler filters"
+ask	sudo inbox-butler filters apply -y
+ask	env X=1 inbox-butler filters apply -y
+ask	echo y | inbox-butler filters apply
+ask	xargs inbox-butler filters apply -y < /dev/null
+ask	x=$(inbox-butler filters apply -y)
+ask	sh -c "inbox-butler filters apply -y"
+ask	true && inbox-butler auth
+allow	inbox-butler
 allow	x=$(ls /workspace/*.json)
 allow	for f in /workspace/*.txt; do wc -l "$f"; done
-allow	X=1 gmailctl diff
-ask	X=1 gmailctl apply -y
-# Everyday commands whose quotes or URLs hold ; & | ( and a glob character: not a path to gmailctl.
+allow	X=1 inbox-butler filters diff
+ask	X=1 inbox-butler filters apply -y
+# Everyday commands whose quotes or URLs hold ; & | ( and a glob character: not a path to a tool.
 allow	grep -E "error|warn.*" /workspace/app.log
 allow	jq '.items | .[0].name' /workspace/x.json
 allow	jq '.a | .b?' /workspace/x.json
@@ -440,34 +414,30 @@ allow	curl "https://example.org/?a=1&b[0]=2"
 allow	git log --oneline | grep -E "relay|docs?:"
 allow	ssh docker-host 'docker ps | grep -E "qbit|sonarr.*"'
 allow	python3 -c 'print([x*2 for x in range(3)])'
-allow	gmailctl diff -f /workspace/gmail/config.jsonnet | grep -E "^[+-]|label.*"
-# A literal read followed by another gmailctl: the second one is still in command position.
-ask	gmailctl diff; gmailctl apply -y
-ask	gmailctl version; gmailctl edit
-ask	gmailctl help; gmailctl init --reset
-ask	gmailctl diff; gmailctl 'apply' -y
-ask	gmailctl diff && gmailctl apply -y
-ask	gmailctl diff | gmailctl apply -y
-ask	gmailctl diff<NL>gmailctl apply -y
-# Command words that reach a gmailctl binary by a glob, quotes or escapes, or a function named gmailctl: refused.
-allow	"gmailctl" apply -y
-allow	'gmailctl' apply -y
-allow	\gmailctl apply -y
+allow	inbox-butler filters diff --config /workspace/gmail/filters.json | grep -E "^[+-]|label.*"
+# A literal read followed by another call: the second one is still in command position.
+ask	inbox-butler filters diff; inbox-butler filters apply -y
+ask	inbox-butler filters diff; inbox-butler filters 'apply' -y
+ask	inbox-butler filters diff && inbox-butler filters apply -y
+ask	inbox-butler filters diff | inbox-butler filters apply -y
+ask	inbox-butler filters diff<NL>inbox-butler filters apply -y
+# Command words written with quotes or escapes: not recognised (accepted limit).
+allow	"inbox-butler" filters apply -y
+allow	'inbox-butler' filters apply -y
+allow	\inbox-butler filters apply -y
 allow	gm""ailctl apply -y
-allow	"/usr/local/bin/gmailctl" diff
-allow	gmailctl() { echo; }; gmailctl diff
-allow	function gmailctl { echo; }; gmailctl diff
+allow	"/usr/local/bin/inbox-butler" filters diff
 allow	/workspace/scripts/*.sh
 allow	ls /usr/local/lib/*
 # Chained literal reads stay free; a write after reads is still confirmed.
-allow	gmailctl diff; gmailctl export -f /workspace/gmail/config.jsonnet
-allow	gmailctl test -f /workspace/gmail/config.jsonnet && gmailctl diff -f /workspace/gmail/config.jsonnet | grep -c label
-ask	gmailctl diff; gmailctl test; gmailctl apply -y
+allow	inbox-butler filters diff; inbox-butler filters export
+allow	inbox-butler filters test --config /workspace/gmail/filters.json && inbox-butler filters diff --config /workspace/gmail/filters.json | grep -c label
+ask	inbox-butler filters diff; inbox-butler filters test; inbox-butler filters apply -y
 allow	cd /workspace && ls
 allow	/workspace/scripts/run.sh x
-allow	./gmailctl apply -y
-ask	gmailctl diff && gmailctl diff && gmailctl diff && gmailctl apply -y
-allow	echo "gmailctl"
+allow	./inbox-butler filters apply -y
+ask	inbox-butler filters diff && inbox-butler filters diff && inbox-butler filters diff && inbox-butler filters apply -y
+allow	echo "inbox-butler"
 # A glob that does not spell gmail cannot reach the real binary: its folder is 0711 (checked in tests/test-mail.sh).
 # Everyday commands (review rounds 3 and 5): quotes, pipes, regular expressions, globs; none is about gmailctl.
 allow	grep -E "error|warn.*" /workspace/app.log
@@ -480,7 +450,6 @@ allow	ssh docker-host 'docker ps --format "{{.Names}}|{{.Status}}" | grep -E "qb
 allow	python3 -c 'print([x*2 for x in range(3)])'
 allow	sed -E 's/(a|b*)//' /workspace/x.txt
 allow	echo "a; b*"
-allow	gmailctl diff -f /workspace/gmail/config.jsonnet | grep -E "^[+-]|label.*"
 allow	grep -E '(foo|ba?r)' /workspace/app.log
 allow	docker-host-check; ./scripts/*.sh
 allow	x=$(ls /workspace/*.json)
@@ -510,7 +479,7 @@ allow	case "$x" in a*) echo a ;; b?) echo b ;; esac
 allow	cd /workspace && scripts/*.sh
 allow	echo "(a|b?)"
 allow	curl -s "https://example.com/a?next=1&url=/items?page=2"
-# jsonnet (#41): the wrapper evaluates a gmailctl config (import check shared with gmailctl); the real binary is denied.
+# jsonnet (#41): the wrapper evaluates a filter config (import check in relay-jsonnet-check); the real binary is denied.
 allow	jsonnet ~/.gmailctl/config.jsonnet > /tmp/gmailctl.json
 allow	jsonnet /workspace/gmail/config.jsonnet
 deny	/usr/local/lib/jsonnet/jsonnet /workspace/gmail/config.jsonnet
