@@ -23,6 +23,9 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- inbox-butler's MCP server in the relay (#64): registered at start for every session (`bin/relay-inbox-butler-mcp`,
+  user scope, idempotent, a changed definition is put back). `guard-mail` lets through its known tools only and asks
+  for `gmail_filters_apply`, also when the server has another name; `guard-bash` asks for `inbox-butler mcp`.
 - Image built by CI (#66): `.github/workflows/image.yml` builds and smoke-tests it on pull requests, publishes it from
   `main` to a public GHCR package and attests it. With `RELAY_REGISTRY_IMAGE` set, `deploy.sh` checks the attestation and the
   host pulls that digest instead of building. The image it replaces stays as `claude-relay:previous`.

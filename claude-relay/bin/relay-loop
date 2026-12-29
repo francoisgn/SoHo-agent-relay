@@ -143,6 +143,8 @@ while true; do
       ;;
   esac
 
+  # inbox-butler's MCP server, for every session (#64): before each launch, so that a failed registration is retried.
+  while IFS= read -r line; do log "$line"; done < <(relay-inbox-butler-mcp 2>&1)
   state running
   log "starting: ${cmd[*]}"
   start=$(date +%s)
