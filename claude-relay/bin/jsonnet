@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# jsonnet wrapper (#41): evaluates one jsonnet config to JSON on stdout, to hand the gmailctl config to
-# gcp-inbox-butler (`jsonnet ~/.gmailctl/config.jsonnet > /tmp/gmailctl.json`). Only two forms are accepted:
-#   jsonnet <file.jsonnet>      the file and its imports checked by relay-jsonnet-check (as for gmailctl): inside the
+# jsonnet wrapper (#41): evaluates one jsonnet config to JSON on stdout, to hand a filter config to
+# gcp-inbox-butler (`jsonnet /workspace/gmail/config.jsonnet > filters.json`). Only two forms are accepted:
+#   jsonnet <file.jsonnet>      the file and its imports checked by relay-jsonnet-check: inside the
 #                               config's folder, no importstr / importbin, no link, no `..`
 #   jsonnet --version
 # Any flag (-e, -J, -o, --ext-*, --tla-*…) is refused: none may read another file or add a library path. The real

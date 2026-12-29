@@ -65,10 +65,9 @@ for f in /run/relay-secrets/*; do
 done
 export RELAY_SECRET_NAMES
 [ -z "$RELAY_SECRET_NAMES" ] || log "secrets in the environment:$RELAY_SECRET_NAMES"
-# Gmail (gmailctl): its OAuth client is the secret gmailctl_credentials (JSON, never an environment variable),
-# linked as ~/.gmailctl/credentials.json by relay-gmailctl-link (silent when done, tested in tests/test-mail.sh).
-while IFS= read -r line; do log "$line"; done < <(relay-gmailctl-link 2>&1)
-# gcp-inbox-butler: same contract, secret inbox_butler_credentials linked as ~/.config/inbox-butler/credentials.json.
+# gcp-inbox-butler (Gmail): its OAuth client is the secret inbox_butler_credentials (JSON, never an environment variable),
+# linked as ~/.config/inbox-butler/credentials.json (silent when done, tested in tests/test-mail.sh). gmailctl_credentials,
+# skipped above, is a leftover of gmailctl (removed): it must not become a variable either.
 while IFS= read -r line; do log "$line"; done < <(relay-inbox-butler-link 2>&1)
 [ -z "${RELAY_GIT_NAME:-}" ] || git config --global user.name "$RELAY_GIT_NAME"
 [ -z "${RELAY_GIT_EMAIL:-}" ] || git config --global user.email "$RELAY_GIT_EMAIL"
