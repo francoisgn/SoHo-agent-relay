@@ -10,7 +10,7 @@
 FROM rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 AS rclone
 
 # node:22.23.5-bookworm-slim, épinglé par digest (index multi-arch)
-FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 # Each ARG sits right before the step that uses it: a RUN sees every ARG declared above it, so a version bump
 # declared at the top would rebuild (and make the host download again) the large apt layer.
