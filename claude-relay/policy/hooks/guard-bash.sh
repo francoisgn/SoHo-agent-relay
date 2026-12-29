@@ -286,6 +286,10 @@ fi
 if grep -Eq '/usr/local/lib/gh|lib/+gh/|(^|[^A-Za-z0-9_.~-])(\./+)?gh/+gh([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+gh([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real gh binary skips the relay's refusals. Run 'gh'"
 fi
+# Same for rclone (#73): the real binary takes any command (delete, sync, link); only the wrapper (`drive`) runs it.
+if grep -Eq '/usr/local/lib/rclone|lib/+rclone|(^|[^A-Za-z0-9_.~-])(\./+)?rclone/+rclone([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+rclone([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
+  deny "the real rclone binary skips the relay's Drive rules. Run 'drive ls|cat|get|put'"
+fi
 # gcp-inbox-butler (operator's decision B, 2026-12-17, first taken for gmailctl): only its writes are confirmed, when
 # written plainly in command position (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
 # such as sudo/env/xargs/command, or inside `sh -c '…'`): `filters apply`, `auth`, and `mcp` (Claude Code starts that
@@ -309,6 +313,11 @@ gmt=$(awk '
 IBW="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*(/usr/local/bin/)?inbox-butler[[:space:]]+(--json[[:space:]]+)*[\"']?(auth|mcp|filters[\"']?[[:space:]]+(--json[[:space:]]+)*[\"']?apply)([[:space:];&|)\"'\`]|\$)"
 if grep -Eq "$IBW" <<<"$gmt"; then
   ask "inbox-butler filters apply / auth / mcp can change the Gmail filters, labels or authorisation: check the diff first"
+fi
+# Storing a file on Google Drive (#73) is confirmed, seen where a command starts, as above; other `drive` commands only read.
+DRIVE="${CP0}([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*[[:space:]]+)*((/usr/bin/)?python3?[[:space:]]+(-[A-Za-z]+[[:space:]]+)*)?[\"']?(/usr/local/bin/)?drive[\"']?[[:space:]]+[\"']?put([[:space:];&|)\"'\`]|\$)"
+if grep -Eq "$DRIVE" <<<"$gmt"; then
+  ask "a new file on Google Drive: check the file, the folder and who can see it"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then

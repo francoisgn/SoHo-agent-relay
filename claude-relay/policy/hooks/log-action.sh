@@ -42,15 +42,17 @@ JQ_MASK='
 '
 
 # Secrets held in files rather than in the environment: the OAuth client secrets and user tokens of gmailctl (removed, files may remain) and
-# gcp-inbox-butler. Printed
+# gcp-inbox-butler, the rclone remote of bin/drive. Printed
 # as a JSON array of strings (empty if none), only into jq's arguments.
 secret_values() {
   local f vals='[]' one
   for f in "${RELAY_SECRETS_DIR:-/run/relay-secrets}/gmailctl_credentials" "$HOME/.gmailctl/token.json" \
-    "${RELAY_SECRETS_DIR:-/run/relay-secrets}/inbox_butler_credentials" "$HOME/.config/inbox-butler/token.json"; do
+    "${RELAY_SECRETS_DIR:-/run/relay-secrets}/inbox_butler_credentials" "$HOME/.config/inbox-butler/token.json" \
+    "${RELAY_SECRETS_DIR:-/run/relay-secrets}/drive_remote"; do
     [ -r "$f" ] || continue
     # Each file on its own: an unreadable one does not drop the others' values.
-    one=$(jq -c '[.. | objects | (.client_secret?, .refresh_token?, .access_token?) | strings]' "$f" 2>/dev/null) || continue
+    # drive_remote (rclone) holds its token as JSON inside a string.
+    one=$(jq -c '[(., (.token? | strings | fromjson?)) | .. | objects | (.client_secret?, .refresh_token?, .access_token?) | strings]' "$f" 2>/dev/null) || continue
     vals=$(jq -cn --argjson a "$vals" --argjson b "$one" '$a + $b' 2>/dev/null) || vals='[]'
   done
   printf '%s\n' "$vals"

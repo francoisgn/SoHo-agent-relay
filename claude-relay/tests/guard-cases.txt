@@ -502,3 +502,21 @@ deny	cd /usr/local/lib/gh && ./gh pr merge 3
 deny	cd /usr/local/lib && gh/gh api -X PUT repos/example/repo/pulls/3/merge
 allow	gh pr list
 allow	cat .github/workflows/ci.yml
+# Google Drive (#73): the wrapper `drive` lists, reads and downloads freely; storing a file is confirmed; the real rclone
+# would take any command and is refused.
+allow	drive ls -R Invoices
+allow	drive cat Invoices/notes.txt
+allow	drive get Invoices/a.pdf /workspace/a.pdf
+allow	echo "use drive put later" > notes.md
+allow	ls /workspace/drive
+ask	drive put /workspace/a.pdf Invoices
+ask	cd /workspace && drive put a.pdf Invoices
+ask	/usr/local/bin/drive put a.pdf Invoices
+ask	bash -c 'drive put a.pdf Invoices'
+ask	drive "put" a.pdf Invoices
+ask	for f in *.pdf; do drive put "$f" Invoices; done
+ask	python3 /usr/local/bin/drive put a.pdf Invoices
+deny	/usr/local/lib/rclone/rclone purge kb:
+deny	cd /usr/local/lib/rclone && ./rclone config dump
+deny	cd /usr/local/lib && rclone/rclone ls kb:
+deny	cat /run/relay-secrets/drive_remote

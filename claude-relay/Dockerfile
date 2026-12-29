@@ -6,6 +6,9 @@
 # Claude Code is NOT in this image (published publicly, and Claude Code is not open source, #66): deploy.sh downloads
 # the binary pinned in claude-code.env from Anthropic, and the compose file mounts it read-only on /opt/claude-code.
 
+# rclone (#73): the official image, pinned by digest (multi-arch index); only its static binary is copied, below.
+FROM rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 AS rclone
+
 # node:22.23.5-bookworm-slim, épinglé par digest (index multi-arch)
 FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 
@@ -84,6 +87,11 @@ RUN curl -fsSL -o /tmp/jsonnet.tar.gz \
  && chown root:root /usr/local/lib/jsonnet/jsonnet \
  && chmod 0755 /usr/local/lib/jsonnet/jsonnet \
  && rm -f /tmp/jsonnet.tar.gz
+
+# rclone: the real binary in /usr/local/lib/rclone (0711, as gh and jsonnet), not on the PATH: the relay's command is the
+# wrapper bin/drive (Google Drive: list, read, download, store a new file).
+RUN install -d -m 0711 /usr/local/lib/rclone
+COPY --from=rclone /usr/local/bin/rclone /usr/local/lib/rclone/rclone
 
 # gcp-inbox-butler: standard-library Python, root-owned in /usr/local/lib/inbox-butler; `inbox-butler` on the PATH is
 # the wrapper bin/inbox-butler. Its OAuth client and token live in the persistent home (~/.config/inbox-butler). The

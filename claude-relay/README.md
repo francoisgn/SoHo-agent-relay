@@ -121,6 +121,7 @@ Jeton setup-token (seulement sans login complet) :
 | GitHub (tous les repos de l'opérateur) | `gh` + `git` en HTTPS ; jeton fine-grained « All repositories » : Contents, Pull requests, Issues en écriture, Metadata en lecture, **ni** Administration **ni** Workflows | `gh_token` → `GH_TOKEN`, git passe par `gh auth git-credential` | `guard-git` (Belayline) dans la politique managée : pas de push sur `main`/`master`/`develop`/`beta`, pas de force-push, pas de `--no-verify`, quel que soit le repo. **Merge** (#60, décision de l'opérateur du 2026-12-26) : seulement par `gh pr merge <n> -R <owner>/<repo> --match-head-commit <sha>` (`bin/relay-gh-merge`), sans confirmation, si la PR est propre au commit vérifié ([règles](#merge-par-le-relais-60)). `gh pr merge` avec une autre option, `gh repo delete/edit/rename/archive`, clés de déploiement et de compte, alias et extensions `gh`, `gh secret/variable/ruleset/workflow`, `gh auth` et les mêmes cibles par `gh api` (merge, réglages, clés, Actions, mutations GraphQL) refusés par le wrapper `bin/gh` à partir des arguments finaux, quelle que soit l'écriture de la commande (#47 ; configuration de `gh` figée, en lecture seule ; une écriture `gh api` nomme le propriétaire et le dépôt en clair, sans `{owner}`/`{repo}`, et un chemin d'écriture avec `%` ou `@` est refusé ; dans une requête GraphQL, un texte qui cite une mutation refusée passe en variable, `-f body=…`, et `gh api graphql --input` est refusé (requête et variables en champs). Limite : le vrai binaire reste exécutable par son chemin, que `guard-bash` refuse seulement quand il est écrit en clair ; la frontière reste les droits du jeton et la protection des branches) ; lectures `gh … list/view` et `gh api` en lecture libres (en GraphQL, seulement sous la forme `gh api graphql -f query='query …'` avec une seule requête écrite en clair et des champs simples ; toute autre forme est confirmée, #50 ; un `gh api` dont les arguments viennent d'une expansion non citée ou de `xargs`, ou dont la méthode n'est pas un `GET` littéral, est confirmé ; `gh --jq` qui lit `env` est refusé) ; clone, branche, commit, push d'une branche et `gh pr create` sans confirmation (flux normal) ; `gh api` en écriture (méthode, champs, corps, mutation GraphQL) sur approbation |
 | Certificat du NAS (Let's Encrypt) | `relay-acme` : acme.sh 3.1.7 figé dans l'image (SHA-256 vérifié), DNS-01 par l'API Gandi LiveDNS (aucun port ouvert), hook `synology_dsm` vers DSM joint par son nom (`RELAY_ACME_HOSTS_ENTRY`) | `gandi_livedns_token` → `GANDI_LIVEDNS_TOKEN` (PAT limité au domaine) ou `gandi_livedns_key` → `GANDI_LIVEDNS_KEY` (clé legacy, tout le compte), `syno_acme_password` → `SYNO_ACME_PASSWORD` (administrateur DSM dédié) | acme.sh enregistre jeton et mot de passe dans sa conf : `relay-acme` les purge à chaque sortie. Écritures de zone hors ACME sur approbation |
 | Gmail (boîte de l'opérateur) | `inbox-butler` ([gcp-inbox-butler](https://github.com/francoisgn/gcp-inbox-butler), figé par SHA de commit) en commande et en serveur MCP ; `jsonnet` (go-jsonnet 0.22.0, SHA-256 vérifié) pour évaluer une config de filtres ([détail](#gmail-inbox-butler)) | `inbox_butler_credentials` (client OAuth « Desktop app », JSON) : **pas** de variable d'environnement, lié en `~/.config/inbox-butler/credentials.json` ; jeton `token.json` (600) dans le même dossier, home persistant | lecture, brouillons, libellés, `filters test/diff/export` libres ; `filters apply` (commande ou MCP), `auth` et `mcp` sur approbation ; envoi, transfert, corbeille et spam refusés par l'outil lui-même ; lire, copier ou envoyer les fichiers OAuth refusé (`deny` + `guard-bash`) ; connecteur claude.ai en secours : lecture, brouillons et libellés seulement (`deny` + liste blanche `guard-mail`) |
+| Google Drive (un dossier de l'opérateur) | wrapper `drive ls\|cat\|get\|put` ([détail](#google-drive-73)) sur rclone 1.76.1 (image officielle, figée par digest) | `drive_remote` (remote rclone en JSON) : **pas** de variable d'environnement, lu par le wrapper seul, jamais en argument | `ls`, `cat`, `get` libres ; `put` sur approbation ; ni suppression, ni écrasement, ni déplacement, ni création de dossier, ni partage ; vrai binaire refusé (`guard-bash`) ; connecteur claude.ai en secours : lecture libre, `create_file` sur approbation, le reste refusé (`deny` + liste blanche `guard-drive`) |
 | UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument) ; aussi exportée en `UNIFI_API_KEY` comme les autres secrets | `unifi get` libre ; toute écriture sur approbation, y compris par `curl` brut avec la clé. La clé locale n'a pas de scope : la politique est la seule limite |
 
 Doc UniFi pour agents IA (point d'entrée, à donner au relais) :
@@ -140,7 +141,7 @@ scripts/set-secret.sh --all                      # pousse chaque secret ; un abs
 
 Chaque secret devient une variable d'environnement de l'agent au démarrage du conteneur (`qbt_password` →
 `QBT_PASSWORD`, `gh_token` → `GH_TOKEN`) : utilisable en argument d'une commande, jamais affichable (`guard-bash`).
-Exceptions : `oauth_token` (Claude Code) et `inbox_butler_credentials` (lu par `inbox-butler` seul, via un lien). `gmailctl_credentials`, reste de gmailctl (retiré), n'est
+Exceptions : `oauth_token` (Claude Code), `inbox_butler_credentials` (lu par `inbox-butler` seul, via un lien) et `drive_remote` (lu par `drive` seul). `gmailctl_credentials`, reste de gmailctl (retiré), n'est
 pas exporté non plus : à supprimer sur l'hôte.
 
 ### Merge par le relais (#60)
@@ -275,6 +276,41 @@ sont toujours refusés à la lecture. Dans cet ordre :
    secret) et l'entrée du trousseau.
 3. Révoquer son accès sur la page ci-dessus, **seulement si** son client OAuth est dans un autre projet Google Cloud
    que celui d'inbox-butler : l'accord est donné au projet, le révoquer coupe tous ses clients.
+
+### Google Drive (#73)
+
+| Commande | Effet |
+|---|---|
+| `drive ls [-R] [dossier]` | liste : type, taille, date, id, chemin |
+| `drive cat <fichier>` | affiche un fichier (1 Mio au plus) |
+| `drive get <fichier> <chemin local>` | télécharge dans `/workspace` ; un document Google sort en `.docx`, `.xlsx`, `.pptx` |
+| `drive put <fichier local> <dossier> [--folder-id <id>]` | dépose un **nouveau** fichier, sur approbation, puis vérifie son MD5 ; `--folder-id` : refuse si le dossier n'a pas cet id |
+
+- **Dossiers** : Drive accepte deux éléments du même nom au même endroit. Le chemin est donc suivi dossier par dossier, un
+  nom absent ou en double est refusé, et le dépôt vise l'**id** du dossier. Aucun dossier n'est créé : il hériterait du
+  partage de la racine. L'opérateur le crée, avec ses accès.
+- **Partage** : un fichier déposé est visible de tous ceux qui voient son dossier. À vérifier avant d'approuver.
+- **Raccourcis** ignorés : ils peuvent mener hors du dossier.
+- 🟠 **Le dossier racine n'est pas une frontière de sécurité** : le jeton ouvre tout le Drive. La limite est tenue par le
+  wrapper, `guard-bash` et la politique. Un secret sans `root_folder_id` est refusé.
+- Limite : `guard-bash` lit le texte de la commande ; un `drive put` écrit de façon détournée (variable, script) n'est pas
+  confirmé. Il reste borné par le wrapper : un fichier nouveau, de `/workspace`, dans un dossier existant.
+
+Mise en service (sur le Mac, qui a déjà un remote rclone `<remote>` limité au dossier par `root_folder_id`) :
+
+```sh
+# table local/secrets.map, une ligne (conf rclone chiffrée : le mot de passe vient du trousseau)
+drive_remote  cmd:rclone config dump --password-command 'security find-generic-password -s <service> -w' | jq -c '."<remote>"'
+```
+
+```sh
+scripts/set-secret.sh --all && scripts/deploy.sh
+ssh -t <hôte> 'sudo docker exec claude-relay drive ls'    # la racine du dossier s'affiche
+```
+
+Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config reconnect <remote>:` sur le Mac, puis
+`set-secret.sh`. Révoquer l'accès dans le compte Google coupe **tous** les outils du même projet Google Cloud
+(`inbox-butler` et le rclone du Mac compris, s'ils le partagent).
 
 ### Documents : PDF, OCR, EXIF (#35)
 
