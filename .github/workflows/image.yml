@@ -1,6 +1,6 @@
 name: image
 
-# Builds the claude-relay image so that the host only downloads it (claude-relay/scripts/deploy.sh, RELAY_IMAGE).
+# Builds the claude-relay image so that the host only downloads it (claude-relay/scripts/deploy.sh, RELAY_REGISTRY_IMAGE).
 # Pull request: build and smoke test, nothing published. main: the same, then push to ghcr.io and attest.
 # The package is public and must never contain Claude Code, which is not open source (issue #66): test-image.sh
 # fails if it does. The test downloads the pinned binary from Anthropic and mounts it, as the host does.

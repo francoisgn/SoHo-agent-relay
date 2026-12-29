@@ -24,7 +24,7 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 ### Added
 
 - Image built by CI (#66): `.github/workflows/image.yml` builds and smoke-tests it on pull requests, publishes it from
-  `main` to a public GHCR package and attests it. With `RELAY_IMAGE` set, `deploy.sh` checks the attestation and the
+  `main` to a public GHCR package and attests it. With `RELAY_REGISTRY_IMAGE` set, `deploy.sh` checks the attestation and the
   host pulls that digest instead of building. The image it replaces stays as `claude-relay:previous`.
 - jsonnet in the image (#41): go-jsonnet 0.22.0 (release archive, SHA-256 checked) behind a wrapper that accepts only
   `jsonnet <file.jsonnet>` and `--version`, so the gmailctl config can be evaluated for gcp-inbox-butler

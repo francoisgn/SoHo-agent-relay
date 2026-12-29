@@ -15,7 +15,7 @@ pas la réactivité.
 | `policy/` | oui | monté en lecture seule sur `/etc/claude-code` : `managed-settings.json` (deny/ask, hooks), hooks, `CLAUDE.md` de base |
 | `local/` | **non** | personnel : `CLAUDE.md` (contexte opérateur → `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (allowlists). Modèles `*.example`. Le contenu réel vit d'ordinaire dans le dépôt privé associé de l'opérateur, lié ici ([README](../README.md#public-repository-private-companion)) |
 | `.env` | **non** | hôte SSH, chemins, uid, mode. Modèle : `.env.example` |
-| `scripts/deploy.sh` | oui | copie (tar via ssh), image de la CI (`RELAY_IMAGE`) ou `docker build` sur l'hôte, binaire Claude Code téléchargé et vérifié, volumes, `up -d` du seul service |
+| `scripts/deploy.sh` | oui | copie (tar via ssh), image de la CI (`RELAY_REGISTRY_IMAGE`) ou `docker build` sur l'hôte, binaire Claude Code téléchargé et vérifié, volumes, `up -d` du seul service |
 | `scripts/set-token.sh` | oui | trousseau macOS → `secrets/oauth_token` (600) sans affichage |
 | `scripts/set-secret.sh` | oui | trousseau macOS → `secrets/<nom>` (600) sans affichage, un secret ou `--all` d'après `local/secrets.map` ; dans le conteneur, variable `<NOM>` |
 
@@ -74,8 +74,8 @@ point vert). Dans tmux, la barre d'espace affiche un QR code.
 ### Image construite par la CI, Claude Code à part
 
 `.github/workflows/image.yml` construit et teste l'image à chaque PR qui touche `Dockerfile` ou `bin/`, puis la publie
-depuis `main` dans `ghcr.io/<owner>/claude-relay`. Avec `RELAY_IMAGE` et `RELAY_IMAGE_REPO` dans `.env`, `deploy.sh` la
-fait télécharger par l'hôte. `RELAY_IMAGE` vide : build sur l'hôte (secours, plus de deux heures sur un vieux NAS).
+depuis `main` dans `ghcr.io/<owner>/claude-relay`. Avec `RELAY_REGISTRY_IMAGE` et `RELAY_REGISTRY_REPO` dans `.env`, `deploy.sh` la
+fait télécharger par l'hôte. `RELAY_REGISTRY_IMAGE` vide : build sur l'hôte (secours, plus de deux heures sur un vieux NAS).
 
 - **Package public, sans Claude Code**, qui n'est pas open source : `tests/test-image.sh` échoue si l'image le contient.
   Aucun jeton sur l'hôte. Après la toute première publication, passer le package en public (irréversible) dans ses
@@ -88,7 +88,7 @@ fait télécharger par l'hôte. `RELAY_IMAGE` vide : build sur l'hôte (secours,
   cours si l'image ou le binaire manque ou ne correspond pas.
 - **Paquets Debian** : figés tant que le digest de base ne change pas ; pour les rafraîchir, lancer le workflow à la
   main avec `no_cache`, puis redéployer.
-- Bun (Channels) ou un autre uid/gid que 1500 : pas dans l'image de la CI, laisser `RELAY_IMAGE` vide.
+- Bun (Channels) ou un autre uid/gid que 1500 : pas dans l'image de la CI, laisser `RELAY_REGISTRY_IMAGE` vide.
 
 ```sh
 scripts/pin-claude-code.sh 2.1.325   # changer de version de Claude Code (manifeste signé par Anthropic), puis deploy.sh
