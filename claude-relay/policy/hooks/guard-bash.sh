@@ -293,9 +293,9 @@ fi
 if grep -Eq '/usr/local/lib/gh|lib/+gh/|(^|[^A-Za-z0-9_.~-])(\./+)?gh/+gh([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+gh([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real gh binary skips the relay's refusals. Run 'gh'"
 fi
-# Same for rclone (#73): the real binary takes any command (delete, sync, link); only the wrapper (`drive`) runs it.
+# Same for rclone (#73): the real binary takes any command (delete, sync, link); only the wrappers (`drive`, `dropbox`) run it.
 if grep -Eq '/usr/local/lib/rclone|lib/+rclone|(^|[^A-Za-z0-9_.~-])(\./+)?rclone/+rclone([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+rclone([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
-  deny "the real rclone binary skips the relay's Drive rules. Run 'drive ls|cat|get|put'"
+  deny "the real rclone binary skips the relay's Drive and Dropbox rules. Run 'drive' or 'dropbox' (ls|cat|get|put)"
 fi
 # gcp-inbox-butler (operator's decision B, 2026-12-17, first taken for gmailctl): only its writes are confirmed, when
 # written plainly in command position (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
@@ -345,6 +345,10 @@ fi
 # many costs less than a file sent unseen. Quotes and backslashes are removed first.
 if grep -Eq '(^|[^A-Za-z0-9_-])drive[[:space:]]+put([^A-Za-z0-9_-]|$)' <<<"$flat"; then
   ask "a new file on Google Drive: check the file, the folder and who can see it"
+fi
+# Same for Dropbox (#36).
+if grep -Eq '(^|[^A-Za-z0-9_-])dropbox[[:space:]]+put([^A-Za-z0-9_-]|$)' <<<"$flat"; then
+  ask "a new file on Dropbox: check the file, the folder and who can see it"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then

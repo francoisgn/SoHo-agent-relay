@@ -43,6 +43,7 @@ check "no gmailctl" "" sh -c '! command -v gmailctl && test ! -e /usr/local/lib/
 check "acme.sh" "$3" env HOME=/tmp /opt/acme.sh/acme.sh --version
 check "rclone (binary)" "rclone v$4" env -i /usr/local/lib/rclone/rclone version --config ""
 check "drive (wrapper)" "drive_remote" sh -c '! drive ls'
+check "dropbox (wrapper)" "dropbox_remote" sh -c '! dropbox ls'
 check "gh (binary)" "gh version" env HOME=/tmp /usr/local/lib/gh/gh --version
 check "inbox-butler (import)" "" env PYTHONPATH=/usr/local/lib/inbox-butler python3 -B -c 'import inbox_butler'
 check "tesseract fra" "fra" tesseract --list-langs

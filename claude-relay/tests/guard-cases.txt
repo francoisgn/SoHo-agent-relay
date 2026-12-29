@@ -559,3 +559,22 @@ allow	cat > notes.md <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
 allow	cat > 'my notes.md' <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
 allow	google-drive put
 allow	overdrive put
+# Dropbox (#36): the wrapper `dropbox` lists, reads and downloads freely in the allowed folders; storing a file is confirmed
+# wherever the text has `dropbox put`; the real rclone stays refused.
+allow	dropbox ls
+allow	dropbox ls -R /Documents/Inbox
+allow	dropbox cat /Documents/Inbox/notes.txt
+allow	dropbox get /Documents/Inbox/a.zip /workspace/a.zip
+allow	ls /workspace/outbox/dropbox
+allow	my-dropbox put
+ask	dropbox put /workspace/a.pdf /Documents/Inbox/a.pdf
+ask	cd /workspace && dropbox put a.pdf /Documents/Inbox/a.pdf
+ask	/usr/local/bin/dropbox put a.pdf /Temp/a.pdf
+ask	bash -c 'dropbox put a.pdf /Temp/a.pdf'
+ask	dropbox "put" a.pdf /Temp/a.pdf
+ask	dropbox \<NL>put a.pdf /Temp/a.pdf
+ask	for f in *.pdf; do dropbox put "$f" "/Temp/$f"; done
+ask	python3 /usr/local/bin/dropbox put a.pdf /Temp/a.pdf
+ask	dropbox ls /Temp && drive put a.pdf Invoices
+deny	/usr/local/lib/rclone/rclone delete dbx:Temp
+deny	cat /run/relay-secrets/dropbox_remote

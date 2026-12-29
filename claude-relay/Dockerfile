@@ -88,8 +88,8 @@ RUN curl -fsSL -o /tmp/jsonnet.tar.gz \
  && chmod 0755 /usr/local/lib/jsonnet/jsonnet \
  && rm -f /tmp/jsonnet.tar.gz
 
-# rclone: the real binary in /usr/local/lib/rclone (0711, as gh and jsonnet), not on the PATH: the relay's command is the
-# wrapper bin/drive (Google Drive: list, read, download, store a new file).
+# rclone: the real binary in /usr/local/lib/rclone (0711, as gh and jsonnet), not on the PATH: the relay's commands are
+# the wrappers bin/drive and bin/dropbox (list, read, download, store a new file).
 RUN install -d -m 0711 /usr/local/lib/rclone
 COPY --from=rclone /usr/local/bin/rclone /usr/local/lib/rclone/rclone
 

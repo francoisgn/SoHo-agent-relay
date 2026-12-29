@@ -33,6 +33,11 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   through rclone 1.76.1 from its official image pinned by digest. Storing a new file is confirmed on the phone (guard on the
   command's text); nothing is deleted, overwritten, moved, shared, and no folder is created. New hook `guard-drive`: a Drive,
   Docs, Sheets or Slides connector reaches the whole Drive, so its calls are confirmed or refused.
+- Dropbox (#36): `dropbox ls|cat|get|put` (`bin/dropbox`), limited to the `allowed_folders` of the secret `dropbox_remote` (none:
+  no access), through the same rclone as Google Drive. Storing a new file is confirmed on the phone (guard on the command's
+  text); nothing is deleted, moved, shared, no folder is created, and an existing file is refused (known limit: one created
+  at the same path during the upload is replaced). New hook `guard-dropbox` for the claude.ai connector: reading and new files
+  are confirmed, the rest is refused. Once deployed, the interim outbox `/workspace/outbox/dropbox/` ends.
 - `guard-bash` refuses `ps` with BSD's `e` option (it prints the environment of processes, secrets included), and no longer
   takes the text after a heredoc quoted in a comment or a string for a note: `inbox-butler filters apply` was not asked there.
 - The relay merges pull requests on green CI (#60, operator's decision of 2026-12-26; its own, says its policy): `gh pr merge <n> -R <repo>

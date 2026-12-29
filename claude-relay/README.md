@@ -122,6 +122,7 @@ Jeton setup-token (seulement sans login complet) :
 | Certificat du NAS (Let's Encrypt) | `relay-acme` : acme.sh 3.1.7 figé dans l'image (SHA-256 vérifié), DNS-01 par l'API Gandi LiveDNS (aucun port ouvert), hook `synology_dsm` vers DSM joint par son nom (`RELAY_ACME_HOSTS_ENTRY`) | `gandi_livedns_token` → `GANDI_LIVEDNS_TOKEN` (PAT limité au domaine) ou `gandi_livedns_key` → `GANDI_LIVEDNS_KEY` (clé legacy, tout le compte), `syno_acme_password` → `SYNO_ACME_PASSWORD` (administrateur DSM dédié) | acme.sh enregistre jeton et mot de passe dans sa conf : `relay-acme` les purge à chaque sortie. Écritures de zone hors ACME sur approbation |
 | Gmail (boîte de l'opérateur) | `inbox-butler` ([gcp-inbox-butler](https://github.com/francoisgn/gcp-inbox-butler), figé par SHA de commit) en commande et en serveur MCP ; `jsonnet` (go-jsonnet 0.22.0, SHA-256 vérifié) pour évaluer une config de filtres ([détail](#gmail-inbox-butler)) | `inbox_butler_credentials` (client OAuth « Desktop app », JSON) : **pas** de variable d'environnement, lié en `~/.config/inbox-butler/credentials.json` ; jeton `token.json` (600) dans le même dossier, home persistant | lecture, brouillons, libellés, `filters test/diff/export` libres ; `filters apply` (commande ou MCP), `auth` et `mcp` sur approbation ; envoi, transfert, corbeille et spam refusés par l'outil lui-même ; lire, copier ou envoyer les fichiers OAuth refusé (`deny` + `guard-bash`) ; connecteur claude.ai en secours : lecture, brouillons et libellés seulement (`deny` + liste blanche `guard-mail`) |
 | Google Drive (un dossier de l'opérateur) | wrapper `drive ls\|cat\|get\|put` ([détail](#google-drive-73)) sur rclone 1.76.1 (image officielle, figée par digest) | `drive_remote` (remote rclone en JSON) : **pas** de variable d'environnement, lu par le wrapper seul, jamais en argument | `ls`, `cat`, `get` libres ; `put` sur approbation ; ni suppression, ni écrasement, ni déplacement, ni création de dossier, ni partage ; vrai binaire refusé (`guard-bash`) ; connecteurs claude.ai en secours, sur **tout** le Drive : lecture et `create_file` sur approbation, nouveau dossier et reste refusés (`deny` + `guard-drive`) ; Google Docs, Sheets et Slides : chaque appel sur approbation |
+| Dropbox (des dossiers choisis par l'opérateur) | wrapper `dropbox ls\|cat\|get\|put` ([détail](#dropbox-36)) sur le même rclone que Drive | `dropbox_remote` (remote rclone en JSON, plus `allowed_folders`) : **pas** de variable d'environnement, lu par le wrapper seul, jamais en argument | sans `allowed_folders`, aucun accès ; `ls`, `cat`, `get` libres dans ces dossiers ; `put` sur approbation ; ni suppression, ni écrasement, ni déplacement, ni création de dossier, ni partage ; vrai binaire refusé (`guard-bash`) ; connecteur claude.ai en secours, sur **tout** le Dropbox : lecture et nouveau fichier sur approbation, le reste refusé (`deny` + `guard-dropbox`) |
 | UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument) ; aussi exportée en `UNIFI_API_KEY` comme les autres secrets | `unifi get` libre ; toute écriture sur approbation, y compris par `curl` brut avec la clé. La clé locale n'a pas de scope : la politique est la seule limite |
 
 Doc UniFi pour agents IA (point d'entrée, à donner au relais) :
@@ -141,7 +142,7 @@ scripts/set-secret.sh --all                      # pousse chaque secret ; un abs
 
 Chaque secret devient une variable d'environnement de l'agent au démarrage du conteneur (`qbt_password` →
 `QBT_PASSWORD`, `gh_token` → `GH_TOKEN`) : utilisable en argument d'une commande, jamais affichable (`guard-bash`).
-Exceptions : `oauth_token` (Claude Code), `inbox_butler_credentials` (lu par `inbox-butler` seul, via un lien) et `drive_remote` (lu par `drive` seul). `gmailctl_credentials`, reste de gmailctl (retiré), n'est
+Exceptions : `oauth_token` (Claude Code), `inbox_butler_credentials` (lu par `inbox-butler` seul, via un lien), `drive_remote` (lu par `drive` seul) et `dropbox_remote` (lu par `dropbox` seul). `gmailctl_credentials`, reste de gmailctl (retiré), n'est
 pas exporté non plus : à supprimer sur l'hôte.
 
 ### Merge par le relais (#60)
@@ -311,6 +312,59 @@ ssh -t <hôte> 'sudo docker exec claude-relay drive ls'    # la racine du dossie
 Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config reconnect <remote>:` sur le Mac, puis
 `set-secret.sh`. Révoquer l'accès dans le compte Google coupe **tous** les outils du même projet Google Cloud
 (`inbox-butler` et le rclone du Mac compris, s'ils le partagent).
+
+### Dropbox (#36)
+
+| Commande | Effet |
+|---|---|
+| `dropbox ls` | les dossiers autorisés |
+| `dropbox ls [-R] <dossier>` | liste : type, taille, date, id, chemin |
+| `dropbox cat <fichier>` | affiche un fichier (1 Mio au plus) |
+| `dropbox get <fichier> <chemin local>` | télécharge dans `/workspace` ; un document Paper sort en `.html` |
+| `dropbox put <fichier local> <nouveau chemin>` | dépose un **nouveau** fichier dans un dossier existant, sur approbation, puis vérifie son [empreinte](https://www.dropbox.com/developers/reference/content-hash) |
+
+- **Dossiers autorisés** : la liste `allowed_folders` du secret. Absente, vide ou avec la racine : aucun accès. Elle est dans
+  le secret, pas dans `.env` : le relais pourrait changer lui-même une variable d'environnement.
+- **Casse** : Dropbox [ne la distingue pas](https://rclone.org/dropbox/#limitations). `A.pdf` et `a.PDF` sont donc le même fichier, et `put` refuse le second.
+- **Dossiers** : aucun n'est créé (Dropbox le ferait de lui-même). Un fichier déposé est visible de tous ceux qui voient son
+  dossier : à vérifier avant d'approuver.
+- 🟠 **Écrasement, limite connue** : rclone envoie toujours en mode `overwrite`
+  ([source](https://github.com/rclone/rclone/blob/v1.76.1/backend/dropbox/dropbox.go), `Update`). Le refus vient de deux
+  contrôles avant l'envoi : la liste du dossier, puis `--ignore-existing`. Un fichier créé par quelqu'un d'autre au même
+  chemin **pendant** l'envoi serait remplacé ; Dropbox en garde l'ancienne version
+  ([30 jours ou plus selon l'offre](https://help.dropbox.com/delete-restore/recover-older-versions)).
+- 🟠 **Les dossiers autorisés ne sont pas une frontière de sécurité** : le jeton ouvre tout le Dropbox, et le droit d'écrire
+  (`files.content.write`) permet aussi de supprimer. La limite est tenue par le wrapper, `guard-bash` et la politique.
+- Même limite que Drive : `guard-bash` confirme tout texte qui contient `dropbox put` ; un appel qui ne l'écrit pas (variable,
+  script enregistré) n'est pas confirmé, mais reste borné par le wrapper.
+
+Mise en service, sur le Mac :
+
+1. [App Console](https://www.dropbox.com/developers/apps/create) : *Scoped access*, *Full Dropbox*. Si un seul dossier dédié
+   suffit, *App folder* est plus sûr : Dropbox limite alors lui-même le jeton à ce dossier, d'où partent les chemins. Onglet *Permissions* : `files.metadata.read`, `files.content.read`, `files.content.write` ;
+   décocher tout le reste de ce qui peut l'être, `sharing.*` compris ([droit requis par appel](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone)).
+2. Ne pas passer par `rclone config` : il demande aussi `sharing.write` et `files.metadata.write`, inutiles ici. Ouvrir
+   `https://www.dropbox.com/oauth2/authorize?client_id=<App key>&response_type=code&token_access_type=offline`, accepter,
+   puis échanger le code affiché contre un jeton de rafraîchissement ([guide](https://developers.dropbox.com/oauth-guide)) :
+
+   ```sh
+   security add-generic-password -U -a claude-relay -s claude-relay-dropbox-app -w     # App secret, à l'invite
+   read -r app_key; read -rs code
+   printf 'user = "%s:%s"\ndata = "grant_type=authorization_code&code=%s"\n' "$app_key" \
+     "$(security find-generic-password -a claude-relay -s claude-relay-dropbox-app -w)" "$code" \
+     | curl -sS -K - https://api.dropboxapi.com/oauth2/token | jq -r .refresh_token | pbcopy
+   security add-generic-password -U -a claude-relay -s claude-relay-dropbox-token -w   # coller, à l'invite
+   ```
+
+3. Ajouter la ligne `dropbox_remote` de `local/secrets.map.example` à `local/secrets.map`, avec l'App key et les dossiers,
+   puis `scripts/set-secret.sh --all && scripts/deploy.sh`.
+4. Vérifier : `ssh -t <hôte> 'sudo docker exec claude-relay dropbox ls <un dossier autorisé>'`.
+
+Code de sortie 4 : autorisation expirée, révoquée ou permission manquante ; le wrapper n'essaie pas de nouveau. Refaire
+l'étape 2, puis `set-secret.sh`. Pour révoquer : Dropbox, *Paramètres*, *Applications connectées*.
+
+Une fois en service, la convention provisoire de #36 (`/workspace/outbox/dropbox/` et son `MANIFEST.md`, relevés par un agent
+du Mac) prend fin : vider l'outbox, puis ne plus l'utiliser.
 
 ### Documents : PDF, OCR, EXIF (#35)
 
