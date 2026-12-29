@@ -173,12 +173,16 @@ nom). Effet de bord voulu : les outils `gmail_*` d'un autre connecteur sont refu
 La config des filtres se versionne dans `/workspace` (repo de vie) au format de gmailctl (`v1alpha3`) :
 
 ```sh
-jsonnet gmail/config.jsonnet > /tmp/g.json                      # source jsonnet -> JSON
-inbox-butler filters import --config gmail.json /tmp/g.json     # contrôle strict (hors d'un repo git)
-inbox-butler filters test --config gmail.json
-inbox-butler filters diff --config gmail.json                   # affiche l'identifiant du diff
-inbox-butler filters apply --config gmail.json --diff-id <id>   # confirmé sur le téléphone
+jsonnet gmail/config.jsonnet > /tmp/eval.json                    # source jsonnet -> JSON
+# import : contrôle strict ; refuse d'écrire dans un repo git, d'où le passage par /tmp
+inbox-butler filters import --force --config /tmp/filters.json /tmp/eval.json && cp /tmp/filters.json gmail/filters.json
+inbox-butler filters test --config gmail/filters.json
+inbox-butler filters diff --config gmail/filters.json            # affiche l'identifiant du diff
+inbox-butler filters apply --config gmail/filters.json --diff-id <id>   # confirmé sur le téléphone
 ```
+
+Le serveur MCP lit le même fichier si `RELAY_GMAIL_FILTERS` (`.env`) donne son chemin dans le conteneur
+(`/workspace/…/gmail/filters.json`) ; vide, ses outils `gmail_filters_*` n'ont pas de config.
 
 Le libellé `À supprimer` se déclare dans la section `labels` de la config et sert dans les filtres à la place de
 `delete`. Le wrapper `jsonnet` refuse une config qui lit un autre fichier que ses propres `.jsonnet` / `.libsonnet`

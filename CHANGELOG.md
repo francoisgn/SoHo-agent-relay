@@ -29,6 +29,8 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
+- `RELAY_GMAIL_FILTERS` in `.env` (#70): the filter config read by inbox-butler's MCP server, so that its
+  `gmail_filters_*` tools work on the operator's versioned file.
 - inbox-butler's MCP server in the relay (#64): registered at start for every session (`bin/relay-inbox-butler-mcp`,
   user scope, idempotent, a changed definition is put back). `guard-mail` lets through its known tools only and asks
   for `gmail_filters_apply`, also when the server has another name; `guard-bash` asks for `inbox-butler mcp`.

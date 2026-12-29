@@ -45,6 +45,8 @@ services:
       UNIFI_INSECURE: "${UNIFI_INSECURE:-true}"
       RELAY_GIT_NAME: "${RELAY_GIT_NAME:-}"
       RELAY_GIT_EMAIL: "${RELAY_GIT_EMAIL:-}"
+      # Gmail filter config read by inbox-butler's MCP server (path in the container, bin/relay-inbox-butler-mcp)
+      RELAY_GMAIL_FILTERS: "${RELAY_GMAIL_FILTERS:-}"
       # Certificat du NAS (bin/relay-acme) ; vide = pas de renouvellement automatique
       RELAY_ACME_DOMAIN: "${RELAY_ACME_DOMAIN:-}"
       RELAY_ACME_SYNO_USER: "${RELAY_ACME_SYNO_USER:-}"
