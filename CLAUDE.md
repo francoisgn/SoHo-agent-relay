@@ -56,7 +56,7 @@ pre-commit run gitleaks-history --hook-stage manual            # gitleaks over t
 - **Guardrails in layers**, in `claude-relay/policy/`: the relay runs in Claude Code's auto mode (its classifier
   judges each action, routine work needs no confirmation); `deny` rules and the `guard-bash` / `guard-git` hooks
   refuse what must never happen from the relay (acting on its own host, container or policy, printing a secret,
-  pushing to a protected branch, merging); `ask` rules send the listed writes to the operator's phone (UniFi,
+  pushing to a protected branch, merging anything but a clean and green pull request that touches no guardrail); `ask` rules send the listed writes to the operator's phone (UniFi,
   `gh api` and Gandi writes, package installs, `relay-acme deploy`). Anything destructive or irreversible waits
   for the operator's explicit "yes" (`policy/CLAUDE.md`). Never relaxed in a commit without saying why.
 - **Audit**: every relay action is logged as JSONL with secrets masked; logs stay on the host, never in git.

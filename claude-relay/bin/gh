@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # gh wrapper (#47): refuses what stays with the operator, from the arguments the shell finally passes, so no spelling
 # of the command line (quotes, variables, substitutions, globs, options before the subcommand) gets around it.
-# Refused: pr merge; repo delete|edit|rename|archive|unarchive, repo deploy-key add|delete; ssh-key|gpg-key
+# pr merge goes to relay-gh-merge (#60), which takes one exact form and merges only a clean, green pull request.
+# Refused: repo delete|edit|rename|archive|unarchive, repo deploy-key add|delete; ssh-key|gpg-key
 # add|delete; alias set|import|delete; extension install|upgrade|remove|exec; secret, variable, ruleset, workflow;
 # release delete|delete-asset; auth (except `auth git-credential` run by git, the credential helper); an unknown
 # command (an alias or an extension); an option before the subcommand other than -R/--repo; a help flag with a value.
@@ -17,6 +18,7 @@ set -euo pipefail
 
 REAL=/usr/local/lib/gh/gh
 CONF=/usr/local/lib/gh-config
+MERGE=/usr/local/bin/relay-gh-merge
 
 export GH_CONFIG_DIR=$CONF GH_NO_UPDATE_NOTIFIER=1
 unset GH_HOST
@@ -83,7 +85,10 @@ from_git() {
 case $grp in
   pr)
     needs_sub
-    [[ $sub == merge ]] && ko "merging a pull request"
+    if [[ $sub == merge ]]; then
+      ((si == 1)) || usage "write gh pr merge <number> -R <owner>/<repo> --match-head-commit <sha>"
+      exec /usr/bin/env python3 -I "$MERGE" "${args[@]:2}"
+    fi
     ;;
   repo)
     needs_sub

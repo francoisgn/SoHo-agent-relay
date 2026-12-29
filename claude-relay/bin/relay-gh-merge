@@ -1,0 +1,159 @@
+#!/usr/bin/env -S python3 -I
+"""The relay's only way to merge a pull request (#60), called by the gh wrapper for:
+
+    gh pr merge <number> -R <owner>/<repo> --match-head-commit <40-character sha> [--squash | --merge]
+
+Merged only when all of this holds, read from GitHub just before:
+  - open, not a draft, from a branch of the repository, by the account of the relay's token, to the default branch;
+  - its head is the given commit; GitHub calls it mergeable and CLEAN (so not behind, blocked, or with a red check);
+  - no requested change, no missing review, no open conversation;
+  - every check finished without failure; required checks succeeded. A repository without required checks: the checks
+    named in the rules succeeded;
+  - no file that the rules (policy/merge-rules) keep for another agent: guardrails, checks, agent instructions.
+Anything unreadable, unknown or incomplete is a refusal. The merge names the checked commit: a push in between makes
+GitHub refuse it. Never an admin merge, an auto-merge, or a merge around a check.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+REAL = "/usr/local/lib/gh/gh"
+RULES = "/etc/claude-code/merge-rules"
+CONF = "/usr/local/lib/gh-config"
+
+USAGE = "usage: gh pr merge <number> -R <owner>/<repo> --match-head-commit <full sha> [--squash|--merge], nothing else"
+QUERY = """query($owner:String!,$name:String!,$number:Int!){viewer{login} repository(owner:$owner,name:$name){
+defaultBranchRef{name} pullRequest(number:$number){state isDraft isCrossRepository author{login} baseRefName headRefOid
+mergeable mergeStateStatus reviewDecision changedFiles reviewThreads(first:100){totalCount nodes{isResolved}}
+commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){totalCount nodes{__typename
+... on CheckRun{name status conclusion isRequired(pullRequestNumber:$number)}
+... on StatusContext{context state isRequired(pullRequestNumber:$number)}}}}}}}}}}"""
+
+
+class Refused(Exception):
+    pass
+
+
+def need(condition, why):
+    if not condition:
+        raise Refused(why)
+
+
+def parse(argv):
+    number = repo = sha = method = None
+    rest = list(argv)
+    while rest:
+        a = rest.pop(0)
+        if a in ("-R", "--repo") and rest and repo is None:
+            repo = rest.pop(0)
+        elif a == "--match-head-commit" and rest and sha is None:
+            sha = rest.pop(0)
+        elif a in ("--squash", "--merge") and method is None:
+            method = a[2:]
+        elif re.fullmatch(r"[1-9][0-9]{0,8}", a) and number is None:
+            number = a
+        else:
+            raise Refused(USAGE)
+    m = re.fullmatch(r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)", repo or "")
+    if not (number and m and m[2] not in (".", "..") and re.fullmatch(r"[0-9a-f]{40}", sha or "")):
+        raise Refused(USAGE)
+    return number, m[1], m[2], sha, method or "squash"
+
+
+def rules():
+    paths, checks = [], []
+    try:
+        with open(RULES, encoding="utf-8") as f:
+            for line in f:
+                kind, _, value = line.strip().partition(" ")
+                if kind == "path":
+                    paths.append(re.compile(value.strip(), re.IGNORECASE))
+                elif kind == "check":
+                    checks.append(value.strip())
+                else:
+                    need(not kind or kind.startswith("#"), f"unknown line in the merge rules: {kind}")
+    except (OSError, UnicodeDecodeError, re.error) as e:
+        raise Refused(f"merge rules unreadable ({RULES}): {e}") from None
+    need(paths and checks, f"merge rules incomplete ({RULES})")
+    return paths, checks
+
+
+def gh(*args):
+    # Only the token among gh's own variables: no other host, forced colours or configuration.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GH_") or k == "GH_TOKEN"}
+    env |= {"GH_CONFIG_DIR": CONF, "NO_COLOR": "1"}
+    p = subprocess.run([REAL, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, env=env)
+    need(p.returncode == 0, f"GitHub's answer: {p.stderr.strip()[:300]}")
+    return json.loads(p.stdout)
+
+
+def judge(data, sha, names):
+    repo = data["repository"]
+    pr = repo["pullRequest"]
+    need(pr["state"] == "OPEN", f"the pull request is {pr['state']}")
+    need(pr["isDraft"] is False, "the pull request is a draft")
+    need(pr["isCrossRepository"] is False, "the branch is in a fork")
+    need((pr["author"] or {}).get("login") == data["viewer"]["login"], "the pull request has another author")
+    need(pr["baseRefName"] == repo["defaultBranchRef"]["name"], "the target is not the default branch")
+    commit = pr["commits"]["nodes"][0]["commit"]
+    need(pr["headRefOid"] == sha == commit["oid"], f"the head is {pr['headRefOid']}, not the commit you checked")
+    need(pr["reviewDecision"] in (None, "APPROVED"), f"review: {pr['reviewDecision']}")
+    threads = pr["reviewThreads"]
+    need(threads["totalCount"] == len(threads["nodes"]), "too many conversations to read them all")
+    need(all(t["isResolved"] is True for t in threads["nodes"]), "a conversation is open")
+
+    rollup = (commit["statusCheckRollup"] or {}).get("contexts") or {"totalCount": 0, "nodes": []}
+    need(rollup["totalCount"] == len(rollup["nodes"]), "too many checks to read them all")
+    required, succeeded = [], set()
+    for c in rollup["nodes"]:
+        if c["__typename"] == "CheckRun":
+            name = c["name"]
+            result = c["conclusion"] if c["status"] == "COMPLETED" else c["status"]
+            if result == "SUCCESS":
+                succeeded.add(name)
+        else:
+            need(c["__typename"] == "StatusContext", "a check of an unknown kind")
+            name, result = c["context"], c["state"]
+        need(result in ("SUCCESS", "NEUTRAL", "SKIPPED"), f"check {name}: {result}")
+        if c["isRequired"]:
+            need(result == "SUCCESS", f"required check {name}: {result}")
+            required.append(name)
+    if not required:
+        missing = [n for n in names if n not in succeeded]
+        need(not missing, f"no required check in this repository, and check not green: {', '.join(missing)}")
+    need(pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] == "CLEAN",
+         f"GitHub says {pr['mergeable']} / {pr['mergeStateStatus']}, not CLEAN (try again if UNKNOWN)")  # fmt: skip
+    return pr["changedFiles"]
+
+
+def main():
+    try:
+        number, owner, name, sha, method = parse(sys.argv[1:])
+        paths, names = rules()
+        base = f"repos/{owner}/{name}/pulls/{number}"
+        answer = gh("api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+                    "-F", f"number={number}")  # fmt: skip
+        count = judge(answer["data"], sha, names)
+        files = [f for page in gh("api", "--paginate", "--slurp", f"{base}/files?per_page=100") for f in page]
+        need(len(files) == count, f"file list incomplete ({len(files)} of {count})")
+        for f in files:
+            for path in filter(None, (f["filename"], f.get("previous_filename"))):
+                need(not any(p.search(path) for p in paths),
+                     f"{path} is a guardrail or an agent instruction: another agent merges it")  # fmt: skip
+        done = gh("api", "-X", "PUT", f"{base}/merge", "-f", f"sha={sha}", "-f", f"merge_method={method}")
+        need(done.get("merged") is True, f"not merged: {done.get('message')}")
+    except Refused as e:
+        print(f"gh (relay): merge refused: {e}", file=sys.stderr)
+        return 1
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError, OSError, subprocess.SubprocessError) as e:
+        print(f"gh (relay): merge refused: unexpected answer ({type(e).__name__}); check the pull request", file=sys.stderr)
+        return 1
+    print(f"merged {owner}/{name}#{number} ({method}) at {sha[:7]}: {done['sha']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

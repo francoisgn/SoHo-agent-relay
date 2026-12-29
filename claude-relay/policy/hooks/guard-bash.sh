@@ -237,8 +237,8 @@ if grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]+api([[:space:]]|\$)" <<<"$flat"; t
   fi
 fi
 # Same refusals as the managed deny rules, which do not see `/usr/bin/gh …`, `bash -c 'gh …'` or `command gh …`.
-if grep -Eq "${B}gh[[:space:]]+(pr[[:space:]]+merge|repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
-  deny "merging, repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
+if grep -Eq "${B}gh[[:space:]]+(repo[[:space:]]+(delete|edit|rename|archive)|secret|variable|ruleset|workflow|release[[:space:]]+delete)${E}" <<<"$cmd"; then
+  deny "repository settings, secrets, variables, rulesets, workflows and release deletion stay with the operator"
 fi
 # SSH keys and client config (managed rules deny Read/Edit of ~/.ssh, but not `cat`, `grep -r` or a `..` path).
 if grep -Eq "(^|[[:space:]/~\"'=])\.ssh(/|[[:space:]\"';&|)]|\$)" <<<"$cmd"; then

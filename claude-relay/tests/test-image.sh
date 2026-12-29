@@ -46,6 +46,6 @@ check "tesseract fra" "fra" tesseract --list-langs
 for t in gh inbox-butler jq git tmux tini sqlite3 python3 openssl ssh dig pdftotext exiftool; do
   check "$t" "/" sh -c "command -v $t"
 done
-for f in relay-entrypoint relay-loop relay-healthcheck; do check "$f" "" test -x "/usr/local/bin/$f"; done
+for f in relay-entrypoint relay-loop relay-healthcheck relay-gh-merge; do check "$f" "" test -x "/usr/local/bin/$f"; done
 exit "$failed"
 IN
