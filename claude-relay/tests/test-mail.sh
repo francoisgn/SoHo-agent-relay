@@ -303,7 +303,7 @@ check "filter config registered" "[\"mcp\",\"--config\",\"$good\"]" "$(mcpargs "
 check "  ...second run: nothing to do, silent" "0 " "$(mcpargs "$good" >/dev/null; wc -l <"$work/mcphome/calls" | tr -d ' ') $(cat "$work/mcpout")"
 check "  ...another path replaces it" '["mcp","--config","/workspace/b.json"]' "$(mcpargs /workspace/b.json)"
 check "  ...emptied: back to the default" '["mcp"]' "$(mcpargs "")"
-for bad in /etc/x.json /workspace/../run/relay-secrets/x.json '/workspace/a b.json' /workspace/x.txt workspace/x.json /workspace/x.json/; do
+for bad in /etc/x.json /etc/workspace/x.json /workspace/../run/relay-secrets/x.json '/workspace/a b.json' /workspace/x.txt workspace/x.json /workspace/x.json/; do
   check "filter config refused: $bad" '["mcp"] warned' \
     "$(mcpargs "$bad") $(grep -q '^warning: .*RELAY_GMAIL_FILTERS' "$work/mcpout" && echo warned || echo silent)"
 done

@@ -182,7 +182,7 @@ inbox-butler filters apply --config gmail/filters.json --diff-id <id>   # confir
 ```
 
 Le serveur MCP lit le même fichier si `RELAY_GMAIL_FILTERS` (`.env`) donne son chemin dans le conteneur
-(`/workspace/…/gmail/filters.json`) ; vide, ses outils `gmail_filters_*` n'ont pas de config.
+(`/workspace/…/gmail/filters.json`) ; vide, ses outils `gmail_filters_test`, `diff` et `apply` échouent.
 
 Le libellé `À supprimer` se déclare dans la section `labels` de la config et sert dans les filtres à la place de
 `delete`. Le wrapper `jsonnet` refuse une config qui lit un autre fichier que ses propres `.jsonnet` / `.libsonnet`

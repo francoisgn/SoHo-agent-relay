@@ -56,7 +56,7 @@ fi
 now=$(registered)
 [ "$now" != expected ] || exit 0
 if [ "$now" = other ]; then
-  echo "warning: the inbox-butler MCP server had another definition, put back"
+  echo "warning: the inbox-butler MCP server had another definition (RELAY_GMAIL_FILTERS changed, or an edit by hand): replaced"
   claude_mcp remove --scope user "$name" || true
 fi
 claude_mcp add --scope user "$name" -- "$cmd" "${args[@]}" || true
