@@ -150,17 +150,18 @@ lit l'état de la PR juste avant, et refuse dès qu'un point manque ou ne se lit
 
 | Condition | Détail |
 |---|---|
-| PR | ouverte, pas un brouillon, branche du même repo, auteur = compte du jeton, vers la branche par défaut |
+| PR | ouverte, pas un brouillon, branche du même repo, auteur = compte du jeton (partagé avec l'opérateur et d'autres agents : la consigne limite le relais à ses propres PR), vers la branche par défaut |
 | Commit | la tête est le commit donné ; un push entre-temps fait échouer le merge chez GitHub |
 | CI | aucun check rouge, annulé, en cours ou en attente, checks obligatoires réussis, état `CLEAN` chez GitHub |
 | Repo sans check obligatoire | `pre-commit` **et** `secrets` réussis, sinon refus (un check pas encore lancé ne se voit pas) |
-| Revue | aucune conversation ouverte, aucun changement demandé, aucune revue manquante |
-| Fichiers | aucun garde-fou, fichier de CI, tâche `cron/` ni consigne d'agent (`policy/merge-rules`, renommages compris) : un autre agent ou l'opérateur merge ces PR |
+| Revue | aucune conversation ouverte, aucun changement demandé, aucune revue manquante ; relu juste avant le merge |
+| Repos et fichiers | aucun repo de réglages ou d'outils d'agents (dotfiles, skills, harness), aucun garde-fou, fichier de CI, tâche `cron/`, procédure, consigne d'agent ni sous-module (`policy/merge-rules`, renommages compris) : un autre agent ou l'opérateur merge ces PR |
 
 Restent refusés : `--admin`, `--auto`, rebase, suppression de branche, merge par `gh api` (REST ou GraphQL), push sur une
 branche protégée, force-push, workflows et réglages du repo.
 
-Limites : la CI d'une PR ordinaire est la seule relecture de son code, et le vrai `gh` reste exécutable par son chemin
+Limites : la CI d'une PR ordinaire est la seule relecture de son code ; un verdict de revue posté en simple commentaire
+n'est pas lu par l'outil (la consigne le demande au relais) ; et le vrai `gh` reste exécutable par son chemin
 (voir plus haut). La frontière reste la protection des branches et les droits du jeton.
 
 ### Gmail (inbox-butler)

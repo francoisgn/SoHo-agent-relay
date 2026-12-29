@@ -111,6 +111,9 @@ allow	gh release list
 # Merges are decided by the gh wrapper (bin/relay-gh-merge, #60), not by this hook.
 allow	gh pr merge 3 -R example/repo --match-head-commit 0123456789abcdef0123456789abcdef01234567
 deny	/usr/bin/gh repo delete example/repo
+deny	gh pr merge 3 -R example/repo --admin
+deny	bash -c 'gh pr merge 3 --squash --auto'
+deny	ssh docker-host 'gh pr merge 3 -R example/repo'
 deny	bash -c 'gh repo edit example/repo'
 deny	command gh repo delete owner/repo --yes
 deny	exec gh secret list

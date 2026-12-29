@@ -1,10 +1,13 @@
 # What the relay may not merge itself (bin/relay-gh-merge, #60). Read-only for the relay; another agent or the operator
 # merges these. The relay reads mail and web pages: a trapped instruction must not change what holds it back, what
 # checks its work, or what other agents obey and run.
+#   repo <regular expression>   a repository (owner/name) that matches, whatever the case: refused
 #   path <regular expression>   a file changed (or renamed from) that matches, whatever the case: refused
 #   check <name>                must have succeeded when the repository has no required check (at least one line)
 check pre-commit
 check secrets
+# Repositories whose default branch runs on a workstation or steers every agent
+repo /(dotfiles|claude-skills|belayline-agentic-harness|agentic-harness)$
 # The relay itself, and the jobs the NAS runs from the default branch
 path ^claude-relay/
 path ^cron/
@@ -16,8 +19,11 @@ path (^|/)\.harness/
 path (^|/)local-check\.sh$
 # What agents obey: instructions, settings, hooks, skills, MCP servers
 path (^|/)(CLAUDE|AGENTS|SKILL)(\.local)?\.md$
-path (^|/)\.?claude/
-path (^|/)hooks/
+path (^|/)\.?claude(-plugin)?(/|$)
+path (^|/)(agents|plugins|skills|templates|procedures)/
+path (^|/)docs/(DECISIONS|ESSENTIALS)\.md$
+path (^|/)(\.git)?hooks/
+path (^|/)guard[^/]*$
 path (^|/)\.mcp\.json$
 # What a workstation runs after a pull
 path (^|/)install\.sh$

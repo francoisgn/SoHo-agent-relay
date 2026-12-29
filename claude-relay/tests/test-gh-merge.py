@@ -18,10 +18,14 @@ import json, os, sys
 d = os.path.dirname(os.path.abspath(__file__))
 a = sys.argv[1:]
 with open(d + "/calls", "a") as f: f.write(json.dumps(a) + "\\n")
-if "graphql" in a: name = "pr.json"
+with open(d + "/env", "w") as f: json.dump({{k: v for k, v in os.environ.items() if k.startswith("GH_")}}, f)
+if "graphql" in a:
+    later = d + "/later.json"
+    name = "later.json" if os.path.exists(later) and os.path.exists(d + "/seen") else "pr.json"
+    open(d + "/seen", "w").close()
 elif "PUT" in a:
     print('{{"merged": true, "sha": "' + "b" * 40 + '"}}'); sys.exit(0)
-elif "/files" in " ".join(a): name = "files.json"
+elif "/files" in " ".join(a) and "--paginate" in a: name = "files.json"
 else: sys.exit("unexpected call: " + " ".join(a))
 if not os.path.exists(d + "/" + name): sys.exit("HTTP 502")
 sys.stdout.write(open(d + "/" + name).read())
@@ -54,7 +58,8 @@ class Merge(unittest.TestCase):
         self.pr = {
             "state": "OPEN", "isDraft": False, "isCrossRepository": False, "author": {"login": "me"},
             "baseRefName": "main", "headRefOid": SHA, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
-            "reviewDecision": None, "changedFiles": 1, "reviewThreads": {"totalCount": 1, "nodes": [{"isResolved": True}]},
+            "reviewDecision": None, "latestOpinionatedReviews": {"totalCount": 1, "nodes": [{"state": "APPROVED"}]},
+            "changedFiles": 1, "reviewThreads": {"totalCount": 1, "nodes": [{"isResolved": True}]},
             "commits": {"nodes": [{"commit": {"oid": SHA, "statusCheckRollup": {
                 "contexts": {"totalCount": len(contexts), "nodes": contexts}}}}]},
         }  # fmt: skip
@@ -71,6 +76,7 @@ class Merge(unittest.TestCase):
 
     def merge(self, *args):
         (self.d / "calls").unlink(missing_ok=True)
+        (self.d / "seen").unlink(missing_ok=True)
         (self.d / "pr.json").write_text(json.dumps({"data": self.data}))
         args = args or ("3", "-R", "me/repo", "--match-head-commit", SHA)
         p = subprocess.run([sys.executable, "-I", str(self.d / "merge"), *args], capture_output=True, text=True)
@@ -118,6 +124,32 @@ class Merge(unittest.TestCase):
                 self.refused("refused")
                 self.pr[key] = saved
 
+    def test_a_requested_change_blocks_even_when_no_review_is_required(self):
+        self.pr["latestOpinionatedReviews"] = {"totalCount": 1, "nodes": [{"state": "CHANGES_REQUESTED"}]}
+        self.refused("review")
+        self.pr["latestOpinionatedReviews"] = {"totalCount": 101, "nodes": [{"state": "APPROVED"}] * 100}
+        self.refused("review")
+
+    def test_read_again_just_before_the_merge(self):
+        later = copy.deepcopy(self.data)
+        for key, value in (("baseRefName", "beta"), ("isDraft", True), ("changedFiles", 2),
+                           ("reviewThreads", {"totalCount": 1, "nodes": [{"isResolved": False}]})):  # fmt: skip
+            with self.subTest(key=key):
+                changed = copy.deepcopy(later)
+                changed["repository"]["pullRequest"][key] = value
+                (self.d / "later.json").write_text(json.dumps({"data": changed}))
+                self.refused("refused")
+
+    def test_environment_given_to_gh(self):
+        os.environ |= {"GH_TOKEN": "t", "GH_HOST": "ghe.example", "GH_FORCE_TTY": "1", "GH_CONFIG_DIR": "/tmp/x"}
+        try:
+            self.assertEqual(self.merge().returncode, 0)
+        finally:
+            for k in ("GH_TOKEN", "GH_HOST", "GH_FORCE_TTY", "GH_CONFIG_DIR"):
+                del os.environ[k]
+        env = json.loads((self.d / "env").read_text())
+        self.assertEqual(env, {"GH_TOKEN": "t", "GH_CONFIG_DIR": "/usr/local/lib/gh-config"})
+
     def test_conversations(self):
         self.pr["reviewThreads"] = {"totalCount": 2, "nodes": [{"isResolved": True}, {"isResolved": False}]}
         self.refused("conversation")
@@ -150,6 +182,7 @@ class Merge(unittest.TestCase):
         self.checks([run("pre-commit"), run("secrets")])
         self.assertEqual(self.merge().returncode, 0)
         for some in ([], [run("CodeQL")], [run("pre-commit")], [run("pre-commit"), run("secrets", "SKIPPED")],
+                     [run("pre-commit"), run("pre-commit", "SKIPPED"), run("secrets")],
                      [ctx("pre-commit"), ctx("secrets")]):  # fmt: skip
             with self.subTest(some=some):
                 self.checks(some)
@@ -163,7 +196,9 @@ class Merge(unittest.TestCase):
                      ".github/workflows/ci.yml", ".github/dependabot.yml", "CLAUDE.md", "sub/AGENTS.md", ".claude/settings.json",
                      "claude/hooks/x.sh", ".harness/config.json", ".pre-commit-config.yaml", ".gitleaks.toml",
                      "plugins/x/skills/y/SKILL.md", "plugins/x/hooks/hooks.json", ".mcp.json", "cron/bin/butler-cron", ".gitmodules",
-                     "scripts/local-check.sh", "install.sh"):  # fmt: skip
+                     "scripts/local-check.sh", "install.sh", ".claude", ".githooks/pre-push", ".claude-plugin/marketplace.json",
+                     "docs/DECISIONS.md", "docs/ESSENTIALS.md", "procedures/x.md", "plugins/harness/agents/reviewer.md",
+                     "templates/AGENTS.md.block", "agents/registry.yaml", "src/inbox_butler/guard.py"):  # fmt: skip
             with self.subTest(name=name):
                 self.files([name])
                 self.refused("another agent")
@@ -173,6 +208,16 @@ class Merge(unittest.TestCase):
             with self.subTest(name=name):
                 self.files([name])
                 self.assertEqual(self.merge().returncode, 0)
+
+    def test_repositories_that_run_or_steer_other_machines_and_agents(self):
+        for repo in ("me/dotfiles", "me/Dotfiles", "me/claude-skills", "me/belayline-agentic-harness"):
+            with self.subTest(repo=repo):
+                self.refused("another agent", "3", "-R", repo, "--match-head-commit", SHA)
+
+    def test_submodule_moved(self):
+        rows = [{"filename": "vendor/x", "patch": "@@ -1 +1 @@\n-Subproject commit aaa\n+Subproject commit bbb"}]
+        (self.d / "files.json").write_text(json.dumps([rows]))
+        self.refused("submodule")
 
     def test_file_list_incomplete(self):
         self.pr["changedFiles"] = 2

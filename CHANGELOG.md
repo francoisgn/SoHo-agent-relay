@@ -29,10 +29,10 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
 
 ### Added
 
-- The relay merges its own pull requests on green CI (#60, operator's decision of 2026-12-26): `gh pr merge <n> -R <repo>
+- The relay merges pull requests on green CI (#60, operator's decision of 2026-12-26; its own, says its policy): `gh pr merge <n> -R <repo>
   --match-head-commit <sha>` through `bin/relay-gh-merge`, at the checked head only. Refused: any check red, pending or
   missing, an open conversation, a draft, a fork, admin or auto-merge, and a pull request that changes guardrails, CI or
-  agent instructions (`policy/merge-rules`).
+  agent instructions, or in a repository that steers other machines and agents (`policy/merge-rules`).
 - `RELAY_GMAIL_FILTERS` in `.env` (#70): the filter config read by inbox-butler's MCP server, so that its
   `gmail_filters_*` tools work on the operator's versioned file. inbox-butler moves to 5371ec5: `filters diff` and
   `apply` remove a mailbox filter that has no action.
