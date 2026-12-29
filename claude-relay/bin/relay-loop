@@ -70,8 +70,6 @@ export RELAY_SECRET_NAMES
 while IFS= read -r line; do log "$line"; done < <(relay-gmailctl-link 2>&1)
 # gcp-inbox-butler: same contract, secret inbox_butler_credentials linked as ~/.config/inbox-butler/credentials.json.
 while IFS= read -r line; do log "$line"; done < <(relay-inbox-butler-link 2>&1)
-# Its MCP server, for every session (#64).
-while IFS= read -r line; do log "$line"; done < <(relay-inbox-butler-mcp 2>&1)
 [ -z "${RELAY_GIT_NAME:-}" ] || git config --global user.name "$RELAY_GIT_NAME"
 [ -z "${RELAY_GIT_EMAIL:-}" ] || git config --global user.email "$RELAY_GIT_EMAIL"
 
@@ -145,6 +143,8 @@ while true; do
       ;;
   esac
 
+  # inbox-butler's MCP server, for every session (#64): before each launch, so that a failed registration is retried.
+  while IFS= read -r line; do log "$line"; done < <(relay-inbox-butler-mcp 2>&1)
   state running
   log "starting: ${cmd[*]}"
   start=$(date +%s)

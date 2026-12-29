@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Registers gcp-inbox-butler's MCP server (stdio, no port) for every session of the relay: user scope, in
-# ~/.claude.json, through `claude mcp`. Called by relay-loop before Claude starts. Idempotent and silent when the
+# ~/.claude.json, through `claude mcp`. Called by relay-loop before each start of Claude. Idempotent and silent when the
 # definition is already the expected one; any other definition under that name (command, arguments, environment) is
 # put back. Claude Code prefers a server of the same name in local scope (this folder) or in the folder's .mcp.json:
 # the first is removed, the second is reported. A failure is a warning: the relay starts without the server.
@@ -17,7 +17,7 @@ claude_mcp() { # `claude mcp …`, quiet, one minute at most so that a hang neve
   ! command -v timeout >/dev/null 2>&1 || t=(timeout 60)
   ${t[@]+"${t[@]}"} claude mcp "$@" >/dev/null 2>&1 </dev/null
 }
-local_server() { jq -e --arg n "$name" 'any(.projects[]?; .mcpServers[$n]? != null)' "$conf" >/dev/null 2>&1; }
+local_server() { jq -e --arg n "$name" --arg p "$PWD" '.projects[$p]?.mcpServers[$n]? != null' "$conf" >/dev/null 2>&1; }
 
 registered() { # -> expected | other | none
   [ -s "$conf" ] || { echo none; return; }

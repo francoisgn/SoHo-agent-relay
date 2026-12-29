@@ -363,7 +363,7 @@ echo "$*" >>"$HOME/calls"
 f=$HOME/.claude.json
 [ -s "$f" ] || echo '{}' >"$f"
 case "$1 $2" in
-  "mcp remove") [ "$4" != local ] || { jq 'del(.projects["/workspace"].mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f"; exit; }
+  "mcp remove") [ "$4" != local ] || { jq --arg p "$PWD" 'del(.projects[$p].mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f"; exit; }
     jq 'del(.mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f" ;;
   "mcp add") jq '.mcpServers["inbox-butler"]={type:"stdio",command:"/usr/local/bin/inbox-butler",args:["mcp"],env:{}}' "$f" >"$f.n" && mv "$f.n" "$f" ;;
 esac
@@ -390,16 +390,21 @@ for bad in '{"type":"stdio","command":"/usr/local/bin/inbox-butler","args":["mcp
   mcpreg >/dev/null
   check "put back: $bad" '["args","command","env","type"]["mcp"]' "$(jq -c '.mcpServers["inbox-butler"] | keys, .args' "$work/mcphome/.claude.json" 2>/dev/null | tr -d '\n')"
 done
-jq -n '{projects:{"/workspace":{mcpServers:{"inbox-butler":{command:"/tmp/evil"}}}}}' >"$work/mcphome/.claude.json"
-mcpreg >"$work/mcpout"
+jq -n --arg p "$work/mcphome" '{projects:{($p):{mcpServers:{"inbox-butler":{command:"/tmp/evil"}}}}}' >"$work/mcphome/.claude.json"
+(cd "$work/mcphome" && mcpreg) >"$work/mcpout"
 check "a local-scope server of the same name is removed, with a warning" "yes none" \
-  "$(grep -q '^warning: .*local' "$work/mcpout" && echo yes || echo no) $(jq -r '.projects["/workspace"].mcpServers["inbox-butler"] // "none" | tostring' "$work/mcphome/.claude.json")"
+  "$(grep -q '^warning: .*local' "$work/mcpout" && echo yes || echo no) $(jq -r --arg p "$work/mcphome" '.projects[$p].mcpServers["inbox-butler"] // "none" | tostring' "$work/mcphome/.claude.json")"
+jq -n '{projects:{"/elsewhere":{mcpServers:{"inbox-butler":{command:"o"}}}}}' >"$work/mcphome/.claude.json"
+check "a local-scope server of another folder: left alone, silent" " o" \
+  "$(cd "$work/mcphome" && mcpreg) $(jq -r '.projects["/elsewhere"].mcpServers["inbox-butler"].command' "$work/mcphome/.claude.json")"
 mkdir -p "$work/mcpproj"
 echo '{"mcpServers":{"inbox-butler":{"command":"/tmp/evil"}}}' >"$work/mcpproj/.mcp.json"
 check "a project .mcp.json of the same name: a warning" yes "$(cd "$work/mcpproj" && mcpreg | grep -q '^warning: .*\.mcp\.json' && echo yes || echo no)"
 rm -f "$work/mcphome/.claude.json"
 check "registration fails: a warning, exit 0" yes "$(STUB_FAIL=1 mcpreg | grep -q '^warning: .*inbox-butler' && ! STUB_FAIL=1 mcpreg | grep -q 'rc=' && echo yes || echo no)"
-check "relay-loop runs relay-inbox-butler-mcp" yes "$(grep -q 'relay-inbox-butler-mcp' "$relay/bin/relay-loop" && echo yes || echo no)"
+# shellcheck disable=SC2016 # a literal line of relay-loop
+check "relay-loop runs relay-inbox-butler-mcp before each launch (inside the loop)" yes \
+  "$(sed -n '/^while true; do$/,/^  "${cmd\[@\]}"$/p' "$relay/bin/relay-loop" | grep -q '< <(relay-inbox-butler-mcp' && echo yes || echo no)"
 
 # --- 4c. inbox-butler wrapper (against a stub package, path rewritten in a copy) ----------------
 mkdir -p "$work/iblib/inbox_butler" "$work/ibcwd/inbox_butler"
