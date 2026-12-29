@@ -559,3 +559,31 @@ allow	cat > notes.md <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
 allow	cat > 'my notes.md' <<'EOF'<NL>inbox-butler filters apply is asked<NL>EOF
 allow	google-drive put
 allow	overdrive put
+# Review of #74, second pass.
+deny	drive ls -R >/dev/null 2>&1 & for i in 1 2 3; do ps eww -C rclone; sleep 1; done
+deny	if ps eww -C rclone; then :; fi
+deny	! ps eww
+deny	stdbuf -oL ps eww
+deny	ps 2>&1 eww
+deny	ps eww>/tmp/o
+deny	ps -N eww
+deny	ps axeo pid
+deny	cat /proc/$(pgrep rclone)/environ
+allow	ps aux > resources
+allow	ps -fp $(pgrep node)
+allow	ps -ef --user relay
+allow	ps -ef --sort etime
+allow	ps axo etime
+allow	ps axo user
+allow	ps aux # see the list
+allow	docker compose ps sense
+allow	mkdir -p notes && cat >> notes/a.md <<'EOF'<NL>inbox-butler auth is for the operator<NL>EOF<NL>git status
+allow	tee -a notes.md <<'EOF'<NL>inbox-butler auth is for the operator<NL>EOF
+allow	cat <<'EOF' > notes.md<NL>it's text: inbox-butler auth<NL>EOF
+ask	drive 2>/dev/null put a X
+ask	drive >log put a X
+ask	bash <<'B'; cat > n <<'A'<NL>inbox-butler auth<NL>B<NL>x<NL>A
+ask	echo a\ #"<NL>cat > n <<'EOF'<NL>"; inbox-butler auth<NL>EOF
+ask	cat <<'EOF' > >(bash)<NL>inbox-butler auth<NL>EOF
+ask	cat > n <<'EOF' | bash<NL>inbox-butler auth<NL>EOF
+ask	bash <<EOF<NL>cat > n <<'X'<NL>EOF<NL>inbox-butler auth<NL>X

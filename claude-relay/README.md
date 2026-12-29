@@ -300,7 +300,7 @@ Mise en service (sur le Mac, qui a déjà un remote rclone `<remote>` limité au
 
 ```sh
 # table local/secrets.map, une ligne (conf rclone chiffrée : le mot de passe vient du trousseau)
-drive_remote  cmd:rclone config dump --password-command 'security find-generic-password -s <service> -w' | jq -c '."<remote>"'
+drive_remote  cmd:rclone config dump --password-command 'security find-generic-password -s <service> -w' | jq -c '."<remote>" // empty'
 ```
 
 ```sh
