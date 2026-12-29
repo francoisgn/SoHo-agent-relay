@@ -1,6 +1,6 @@
 # claude-relay : compose v1 (format 2.4 pour mem_limit sans swarm).
 # Variables : .env à côté de ce fichier (copié par scripts/deploy.sh, voir .env.example).
-# Lancement ciblé : docker-compose -p claude-relay up -d --build claude-relay
+# Lancement ciblé : docker-compose -p claude-relay up -d claude-relay
 version: "2.4"
 
 services:
@@ -63,6 +63,9 @@ services:
       # Personnel (local/, non versionné) : allowlists et contexte opérateur.
       - ./local/managed-settings.d:/etc/claude-code/managed-settings.d:ro
       - ./local/CLAUDE.md:/home/relay/.claude/CLAUDE.md:ro
+      # Claude Code: the binary downloaded and checked by deploy.sh (claude-code.env), root-owned, one directory per
+      # version, read-only: the relay cannot replace its own binary.
+      - ${RELAY_DATA:?set RELAY_DATA in .env}/claude-code/${CLAUDE_CODE_VERSION:?set by deploy.sh}:/opt/claude-code:ro
       # État persistant : login claude.ai, sessions, mémoire, plugins (~/.claude, ~/.claude.json)
       - ${RELAY_DATA:?set RELAY_DATA in .env}/home:/home/relay
       # Espace de travail de Claude (seul endroit où il écrit)
