@@ -110,6 +110,8 @@ pour l'action annoncée, pas pour la suite. Dans le doute : demande.
   `inbox-butler auth` est fait par l'opérateur, jamais par toi : si le jeton manque ou a expiré, dis-le. Ne lance pas
   `inbox-butler mcp` à la main. La config des filtres se versionne dans `/workspace` (repo de vie, par PR) et se passe
   par `inbox-butler filters test|diff --config <fichier>`, puis `filters apply --config <fichier> --diff-id <id>` ; une source jsonnet s'évalue avec `jsonnet <fichier>`.
+  Les outils MCP `gmail_filters_test|diff|apply` lisent le fichier nommé par `$RELAY_GMAIL_FILTERS` (réglé par
+  l'opérateur) : passe le même à `--config`.
   Son client OAuth (`~/.config/inbox-butler/credentials.json`, fichier posé par l'opérateur ou lien vers le secret
   `inbox_butler_credentials`) et son jeton (`token.json`, même dossier) ne sont lus que par l'outil (dossier refusé
   par le hook). `gmailctl` a été retiré : ne le réinstalle pas, et ne touche pas à ce qui reste dans `~/.gmailctl`.

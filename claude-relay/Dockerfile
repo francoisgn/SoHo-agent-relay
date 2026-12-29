@@ -89,7 +89,7 @@ RUN curl -fsSL -o /tmp/jsonnet.tar.gz \
 # the wrapper bin/inbox-butler. Its OAuth client and token live in the persistent home (~/.config/inbox-butler). The
 # build fails if the pinned copy does not import or no longer refuses to send (guard-check: exit 3 = refused).
 # No release yet (#38): pinned by full commit SHA (git checks the content).
-ARG INBOX_BUTLER_COMMIT=ce8e3a7380823bd9e04e7fc4c06c2e6da3f5ed2c
+ARG INBOX_BUTLER_COMMIT=5371ec527bcfc6dbae33c296f755ed16a3eac07f
 RUN git init -q /tmp/ib \
  && git -C /tmp/ib fetch -q --depth 1 https://github.com/francoisgn/gcp-inbox-butler.git "${INBOX_BUTLER_COMMIT}" \
  && git -C /tmp/ib checkout -q FETCH_HEAD \

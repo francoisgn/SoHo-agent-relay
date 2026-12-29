@@ -5,12 +5,25 @@
 # put back. Claude Code prefers a server of the same name in local scope (this folder) or in the folder's .mcp.json:
 # the first is removed, the second is reported. A failure is a warning: the relay starts without the server.
 # Without the operator's OAuth token the server starts, and its tools answer that `inbox-butler auth` is needed.
+# RELAY_GMAIL_FILTERS (.env, set by the operator): the filter config its gmail_filters_* tools read, a plain
+# /workspace/….json path; empty: the tool's default, ~/.config/inbox-butler/filters.json.
 # The tools are guarded by policy/hooks/guard-mail.sh; filters_apply is confirmed on the phone.
 set -uo pipefail
 
 name=inbox-butler
 cmd=/usr/local/bin/inbox-butler
 conf=$HOME/.claude.json
+args=(mcp)
+args_json='["mcp"]'
+filters=${RELAY_GMAIL_FILTERS:-}
+if [ -n "$filters" ]; then
+  if [[ $filters =~ ^/workspace/[A-Za-z0-9._/-]+\.json$ && "/$filters/" != */../* ]]; then
+    args+=(--config "$filters")
+    args_json="[\"mcp\",\"--config\",\"$filters\"]" # the characters allowed above need no escaping
+  else
+    echo "warning: RELAY_GMAIL_FILTERS ignored: a plain /workspace/….json path is expected"
+  fi
+fi
 
 claude_mcp() { # `claude mcp …`, quiet, one minute at most so that a hang never blocks the relay's start
   local t=()
@@ -21,10 +34,10 @@ local_server() { jq -e --arg n "$name" --arg p "$PWD" '.projects[$p]?.mcpServers
 
 registered() { # -> expected | other | none
   [ -s "$conf" ] || { echo none; return; }
-  jq -r --arg n "$name" --arg c "$cmd" '.mcpServers[$n] as $s
+  jq -r --arg n "$name" --arg c "$cmd" --argjson a "$args_json" '.mcpServers[$n] as $s
     | if $s == null then "none"
       elif ($s | type) != "object" then "other"
-      elif ($s.type // "stdio") == "stdio" and $s.command == $c and $s.args == ["mcp"]
+      elif ($s.type // "stdio") == "stdio" and $s.command == $c and $s.args == $a
            and (($s.env // {}) == {}) and (($s | keys) - ["type", "command", "args", "env"] == []) then "expected"
       else "other" end' "$conf" 2>/dev/null || echo none
 }
@@ -43,9 +56,9 @@ fi
 now=$(registered)
 [ "$now" != expected ] || exit 0
 if [ "$now" = other ]; then
-  echo "warning: the inbox-butler MCP server had another definition, put back"
+  echo "warning: the inbox-butler MCP server had another definition (RELAY_GMAIL_FILTERS changed, or an edit by hand): replaced"
   claude_mcp remove --scope user "$name" || true
 fi
-claude_mcp add --scope user "$name" -- "$cmd" mcp || true
+claude_mcp add --scope user "$name" -- "$cmd" "${args[@]}" || true
 [ "$(registered)" = expected ] || echo "warning: the inbox-butler MCP server could not be registered (claude mcp add)"
 exit 0

@@ -259,7 +259,8 @@ f=$HOME/.claude.json
 case "$1 $2" in
   "mcp remove") [ "$4" != local ] || { jq --arg p "$PWD" 'del(.projects[$p].mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f"; exit; }
     jq 'del(.mcpServers["inbox-butler"])' "$f" >"$f.n" && mv "$f.n" "$f" ;;
-  "mcp add") jq '.mcpServers["inbox-butler"]={type:"stdio",command:"/usr/local/bin/inbox-butler",args:["mcp"],env:{}}' "$f" >"$f.n" && mv "$f.n" "$f" ;;
+  "mcp add") a=$(printf '%s\n' "${@:8}" | jq -R . | jq -sc .)
+    jq --argjson a "$a" '.mcpServers["inbox-butler"]={type:"stdio",command:"/usr/local/bin/inbox-butler",args:$a,env:{}}' "$f" >"$f.n" && mv "$f.n" "$f" ;;
 esac
 EOF
 chmod +x "$work/mcpbin/claude"
@@ -294,6 +295,18 @@ check "a local-scope server of another folder: left alone, silent" " o" \
 mkdir -p "$work/mcpproj"
 echo '{"mcpServers":{"inbox-butler":{"command":"/tmp/evil"}}}' >"$work/mcpproj/.mcp.json"
 check "a project .mcp.json of the same name: a warning" yes "$(cd "$work/mcpproj" && mcpreg | grep -q '^warning: .*\.mcp\.json' && echo yes || echo no)"
+# The operator's filter config (#70): RELAY_GMAIL_FILTERS, a plain /workspace/….json path.
+mcpargs() { rm -f "$work/mcpout"; RELAY_GMAIL_FILTERS="$1" mcpreg >"$work/mcpout"; jq -c '.mcpServers["inbox-butler"].args' "$work/mcphome/.claude.json"; }
+good=/workspace/life/gmail/filters.json
+check "filter config registered" "[\"mcp\",\"--config\",\"$good\"]" "$(mcpargs "$good")"
+: >"$work/mcphome/calls"
+check "  ...second run: nothing to do, silent" "0 " "$(mcpargs "$good" >/dev/null; wc -l <"$work/mcphome/calls" | tr -d ' ') $(cat "$work/mcpout")"
+check "  ...another path replaces it" '["mcp","--config","/workspace/b.json"]' "$(mcpargs /workspace/b.json)"
+check "  ...emptied: back to the default" '["mcp"]' "$(mcpargs "")"
+for bad in /etc/x.json /etc/workspace/x.json /workspace/../run/relay-secrets/x.json '/workspace/a b.json' /workspace/x.txt workspace/x.json /workspace/x.json/; do
+  check "filter config refused: $bad" '["mcp"] warned' \
+    "$(mcpargs "$bad") $(grep -q '^warning: .*RELAY_GMAIL_FILTERS' "$work/mcpout" && echo warned || echo silent)"
+done
 rm -f "$work/mcphome/.claude.json"
 check "registration fails: a warning, exit 0" yes "$(STUB_FAIL=1 mcpreg | grep -q '^warning: .*inbox-butler' && ! STUB_FAIL=1 mcpreg | grep -q 'rc=' && echo yes || echo no)"
 # shellcheck disable=SC2016 # a literal line of relay-loop
