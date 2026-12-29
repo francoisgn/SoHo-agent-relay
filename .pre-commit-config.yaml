@@ -83,3 +83,9 @@ repos:
         language: system
         files: ^claude-relay/(bin/gmailctl|bin/relay-gmailctl-link|policy/|tests/)
         pass_filenames: false
+      - id: relay-deploy-tests   # deploy.sh: CI image or host build, Claude Code download (stubs, no network)
+        name: claude-relay deploy modes
+        entry: claude-relay/tests/test-deploy.sh
+        language: system
+        files: ^claude-relay/(scripts/|tests/test-deploy.sh|Dockerfile|\.dockerignore|bin/)
+        pass_filenames: false

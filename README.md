@@ -148,12 +148,12 @@ Known limits, stated plainly (report a flaw privately: [SECURITY.md](SECURITY.md
 
 | Piece | What it holds |
 |---|---|
-| Image | `node:22-bookworm-slim` pinned by digest, Claude Code pinned by version, `gh`, acme.sh (pinned, SHA-256 checked), tmux and tini, a non-root `relay` user. Bun optional (Channels plugins) |
+| Image | `node:22-bookworm-slim` pinned by digest, `gh`, acme.sh (pinned, SHA-256 checked), tmux and tini, a non-root `relay` user. Bun optional (Channels plugins) |
 | `bin/` | `relay-entrypoint` (PID 1 under tini, starts tmux), `relay-loop` (starts Claude Code, restarts it with backoff, exports secrets, daily certificate check), `relay-healthcheck`, `unifi` (API wrapper), `relay-acme` (NAS certificate) |
 | `policy/` | Mounted read-only on `/etc/claude-code`: `managed-settings.json`, the hooks (guards for Bash, git and mail, the mail elicitation answer, the audit log), the base `CLAUDE.md`, the procedure template for actions the relay must hand off |
 | `local/` | Gitignored overlays, only `*.example` versioned: `CLAUDE.md` (operator context, mounted read-only as `~/.claude/CLAUDE.md`), `managed-settings.d/*.json` (extra rules), `secrets.map` (names to Keychain items, never a value). Real values usually come from the private companion repository (see below) |
 | Secrets | Keychain → `scripts/set-secret.sh` (pipes only) → `secrets/<name>`, mode `600`, owned by the container uid → mounted read-only → `relay-loop` exports `<NAME>` at start (`gh_token` becomes `GH_TOKEN`) |
-| Deploy | `scripts/deploy.sh`, from the operator's machine: tar over SSH, `docker build` on the host (no registry), volumes prepared, `up -d` for this service only |
+| Deploy | `scripts/deploy.sh`, from the operator's machine: tar over SSH, image built by CI pulled by digest (`RELAY_REGISTRY_IMAGE`) or built on the host, Claude Code binary downloaded from Anthropic and checked, volumes prepared, `up -d` for this service only |
 
 On the host, everything lives under one directory (`RELAY_DATA`): `app/` (deployed files), `home/` (login, sessions,
 memory), `workspace/` (the only place the agent writes), `logs/`, `secrets/`. None of it is in the repository.
@@ -190,7 +190,7 @@ From a machine with an SSH alias for the host and `bash`, `ssh`, `tar`, `jq` (th
 ```sh
 cd claude-relay
 cp .env.example .env     # SSH alias of the host, data directory, uid/gid, mode (remote-control | channels)
-scripts/deploy.sh        # copies the files over SSH, builds on the host, starts only this service
+scripts/deploy.sh        # copies the files over SSH, pulls (RELAY_REGISTRY_IMAGE) or builds the image, starts only this service
 
 # Once: full claude.ai login, then accept "Enable Remote Control?" and "Trust /workspace?" (detach: Ctrl-b d)
 ssh -t <host> 'sudo docker exec -it claude-relay claude auth login'
@@ -248,7 +248,9 @@ Any x86_64 Docker host should do; newer ones need none of these workarounds:
 - **No BuildKit**: no `COPY --chmod`, no cache mounts; scripts are executable in the repository instead.
 - **No AVX2**: Bun (for Channels plugins) uses its baseline build.
 - **No zstd layers** (recent Home Assistant images): [workaround](homeassistant/README.md#limite-docker-2010--couches-zstd).
-- **No scp or SFTP on DSM, no registry**: files travel as a tar over `ssh`; the image is built on the NAS, in minutes.
+- **No scp or SFTP on DSM**: files travel as a tar over `ssh`.
+- **Slow disks**: a full image build took over two hours on this NAS; CI builds it and the NAS only pulls
+  ([setup](claude-relay/README.md#image-construite-par-la-ci-claude-code-à-part)).
 
 ## Roadmap
 

@@ -1,0 +1,4 @@
+# Allowlist: .env, local/ and policy/ never reach the Docker daemon.
+*
+!Dockerfile
+!bin/
