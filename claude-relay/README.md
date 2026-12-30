@@ -324,7 +324,7 @@ Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config r
 | `dropbox ls` | les dossiers autorisés |
 | `dropbox ls [-R] <dossier>` | liste : type, taille, date, id, chemin |
 | `dropbox cat <fichier>` | affiche un fichier (1 Mio au plus) |
-| `dropbox get <fichier> <chemin local>` | télécharge dans `/workspace` ; un document Paper sort en `.html` |
+| `dropbox get <fichier> <chemin local>` | télécharge dans `/workspace`, vérifie l'empreinte ; un téléchargement interrompu ne laisse au pire qu'un fichier `.….partial` ; un document Paper sort en `.html`, sans vérification |
 | `dropbox put <fichier local> <nouveau chemin>` | dépose un **nouveau** fichier, sur approbation, crée les dossiers manquants et les nomme, puis vérifie son [empreinte](https://www.dropbox.com/developers/reference/content-hash) |
 
 - **Dossiers autorisés** : la liste `allowed_folders` du secret. Absente, vide ou avec la racine : aucun accès. Elle est dans
@@ -335,6 +335,9 @@ Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config r
   ([`WriteConflictError.file_ancestor`](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone)). Un dossier existant est
   retrouvé sans tenir compte de la casse. Un dossier autorisé absent est refusé, jamais créé : sans doute une faute dans le
   secret. Si l'envoi échoue, le message nomme les dossiers qui ont pu être créés ; le relais ne les supprime pas.
+- **Noms nouveaux** : refusés avec une espace au bord, un point final, une barre oblique inverse ou un caractère que rclone
+  remplace : Dropbox ne garderait pas le nom affiché.
+- **Fichiers locaux** : ouverts une seule fois par le wrapper, vérifiés sur le fichier ouvert ; rclone ne reçoit que ce descripteur.
 - **Confirmation** : une faute de frappe crée un dossier. La question sur le téléphone montre donc la commande en entier, et
   `guard-bash` refuse un `dropbox put` dont le chemin n'est pas lisible (variable, substitution, `xargs`, `find -exec`).
 - **Partage** : un fichier déposé est visible de tous ceux qui voient son dossier. À vérifier avant d'approuver.
@@ -345,8 +348,12 @@ Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config r
   ([30 jours ou plus selon l'offre](https://help.dropbox.com/delete-restore/recover-older-versions)).
 - 🟠 **Les dossiers autorisés ne sont pas une frontière de sécurité** : le jeton ouvre tout le Dropbox, et le droit d'écrire
   (`files.content.write`) permet aussi de supprimer. La limite est tenue par le wrapper, `guard-bash` et la politique.
-- Même limite que Drive : `guard-bash` confirme tout texte qui contient `dropbox put` ; un appel qui ne l'écrit pas (nom de commande dans une variable,
-  script enregistré) n'est pas confirmé, mais reste borné par le wrapper. Le secret aussi est caché aux commandes, pas à un
+- **Ce que la confirmation voit**, pour `dropbox` comme pour `drive` (`guard-bash`, `guard-store.py`) : la commande est lue comme
+  le shell la lit. Toute sous-commande autre que `ls`, `cat` ou `get` est confirmée, une sous-commande illisible est refusée, et une
+  simple mention de `dropbox put` ou `drive put` est confirmée aussi.
+- 🟠 **Ce qui lui échappe** : un script ou un programme enregistré dans un fichier, une copie ou un lien de l'outil sous un autre
+  nom, un nom de commande que le texte ne montre pas (lu dans un fichier, motif `*`). Un tel appel n'est pas confirmé ; il reste
+  borné par le wrapper : un fichier nouveau, de `/workspace`, dans un dossier autorisé. Le secret aussi est caché aux commandes, pas à un
   programme écrit exprès pour le lire.
 
 Connecteur Dropbox de claude.ai (`guard-dropbox`), tel que décidé par l'opérateur le 2026-12-30 :

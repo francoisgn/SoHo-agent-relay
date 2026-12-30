@@ -361,6 +361,21 @@ if grep -Eq "$DBX" <<<"$flat"$'\n'"$noredir"; then
   # Added to another question, never hidden by it.
   ask_reason="${ask_reason:+$ask_reason. Also: }a new file on Dropbox (a missing folder is created): check the path, letter by letter, and who can see it: $shown"
 fi
+# Both tools again, from the subcommand as the shell reads it (guard-store.py): anything but ls, cat and get asks, what cannot
+# be read is refused. Only when the text may name a tool: python takes time on a small host.
+if grep -Eq "(^|[^A-Za-z0-9_-])(drive|dropbox)([^A-Za-z0-9_-]|\$)|bin/[^[:space:]]*[]*?[]" <<<"$flat" || [[ $raw_cmd == *"\$'"* ]]; then
+  store=$(python3 -I "${BASH_SOURCE[0]%/*}/guard-store.py" <<<"$raw_cmd" 2>/dev/null) || store=$'ask\tdrive or dropbox\t(the guard could not read this command)'
+  while IFS=$'\t' read -r verdict name call; do
+    [ "$verdict" != deny ] || deny "a $name command whose subcommand or path cannot be read. Write '$name ls|cat|get|put …' in full, without variable, substitution or xargs"
+    [ "$verdict" = ask ] || continue
+    [[ "${ask_reason//[\"\'\\]/} " != *"${call//[\"\'\\]/} "* ]] || continue # already in the question
+    ask_reason="${ask_reason:+$ask_reason. Also: }a $name command other than ls, cat or get: check the file, the path and who can see it: $call"
+  done <<<"$store"
+fi
+# The same call as a list, from a program: ['dropbox', 'put', …].
+if grep -Eq "(drive|dropbox)[\"'][[:space:]]*,[[:space:]]*[\"']put[\"']" <<<"$raw_cmd"; then
+  ask_reason="${ask_reason:+$ask_reason. Also: }a program that stores a new file on Google Drive or Dropbox: check the file, the path and who can see it: ${raw_cmd//$'\n'/ | }"
+fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
   deny "access to the relay's secrets on the host"

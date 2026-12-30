@@ -1,58 +1,100 @@
 #!/usr/bin/env python3
-"""bin/dropbox (#36): Dropbox for the relay: list, read, download, store a new file, in the operator's folders only. A stub
-stands for the real rclone and answers from a small tree, whatever the case of the path, as Dropbox does. Every refusal must
+"""bin/dropbox (#36): Dropbox for the relay: list, read, download, store a new file, in the operator's folders only. The
+wrapper runs in this process, for speed, and a function stands for rclone: it answers from a small tree, whatever the case of
+the path, as Dropbox does, and really opens the local files it is given. `Process` runs the real script. Every refusal must
 leave no copy behind."""
 
+import contextlib
+import hashlib
+import importlib.machinery
+import importlib.util
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
 RELAY = Path(__file__).resolve().parent.parent
-STUB = f"""#!{sys.executable}
-import hashlib, json, os, sys
-d = os.path.dirname(os.path.abspath(__file__))
-a = sys.argv[1:]
-with open(d + "/calls", "a") as f: f.write(json.dumps({{"args": a, "env": dict(os.environ)}}) + "\\n")
-if os.path.exists(d + "/error"): sys.exit(open(d + "/error").read())
-tree = json.load(open(d + "/tree.json"))
-def walk(folder, prefix=""):
-    for e in tree[folder]:
-        if e.get("Paper") and "--dropbox-show-all-exports" not in a: e = dict(e, Name=e["Name"][:-6] + ".html")
-        yield dict(e, Path=prefix + e["Name"])
-        if e["IsDir"] and "-R" in a: yield from walk(folder + "/" + e["Name"].lower(), prefix + e["Name"] + "/")
-if a[0] == "lsjson":
-    folder = a[-1][4:].lower()
-    if folder not in tree:
-        sys.stderr.write("error in ListJSON: directory not found")
-        sys.exit(3)
-    print(json.dumps(list(walk(folder))))
-elif a[0] == "cat": sys.stdout.write("content")
-elif a[0] == "copyto":
-    src, dst = a[-2:]
-    if dst.startswith("dbx:"):
-        if not os.path.exists(d + "/lost"):
-            data = open(src, "rb").read() + (b"!" if os.path.exists(d + "/corrupt") else b"")
-            blocks = [hashlib.sha256(data[i:i + 4194304]).digest() for i in range(0, len(data), 4194304)]
-            folder, _, name = dst[4:].rpartition("/")
-            parts = folder.split("/")
-            for i in range(1, len(parts)):  # Dropbox creates the missing parents of an upload
-                here, up = "/".join(parts[:i + 1]).lower(), "/".join(parts[:i]).lower()
-                if here not in tree:
-                    tree[here] = []
-                    tree[up].append({{"Name": parts[i], "IsDir": True, "Size": -1, "ID": "id:d", "ModTime": ""}})
-            if os.path.exists(d + "/half"):
-                json.dump(tree, open(d + "/tree.json", "w"))
-                sys.exit("upload failed: connection reset")
-            tree[folder.lower()].append({{"Name": name, "IsDir": False, "Size": len(data), "ID": "id:new", "ModTime": "",
-                "Hashes": {{"dropbox": hashlib.sha256(b"".join(blocks)).hexdigest()}}}})
-            json.dump(tree, open(d + "/tree.json", "w"))
-    else: open(dst, "w").write("content")
-else: sys.exit("unexpected call: " + " ".join(a))
-"""
+
+
+def dropbox_hash(data):
+    blocks = [hashlib.sha256(data[i : i + 4194304]).digest() for i in range(0, len(data), 4194304)]
+    return hashlib.sha256(b"".join(blocks)).hexdigest()
+
+
+class Rclone:
+    """Stands for subprocess.run on the real rclone. `before` runs when a copy starts; `error` makes every call fail; `fail`
+    maps a command to an error text or an exception."""
+
+    def __init__(self, tree):
+        self.tree, self.calls, self.sent = json.loads(json.dumps(tree)), [], []
+        self.error, self.fail, self.before = None, {}, None
+        self.lost = self.corrupt = self.half = False
+
+    def __call__(self, cmd, stdin, stdout, stderr, timeout, env):
+        a = cmd[1:]
+        self.calls.append({"args": a, "env": env, "timeout": timeout})
+        out, err, code = b"", "", 0
+        if a[0] in ("copyto", "cat") and self.before:
+            self.before()
+        fail = self.error or self.fail.get(a[0])
+        if isinstance(fail, Exception):
+            raise fail
+        if fail and a[0] != "cat":
+            err, code = fail, 1
+        elif a[0] == "lsjson":
+            folder = a[-1][4:].lower()
+            if folder in self.tree:
+                out = json.dumps(list(self.walk(a, folder))).encode()
+            else:
+                err, code = "error in ListJSON: directory not found", 3
+        elif a[0] == "cat":
+            out = b"content"
+            if fail:
+                out, err, code = b"cont", fail, 1
+        elif a[0] == "copyto" and a[-1].startswith("dbx:"):
+            err = self.upload(Path(a[-2]).read_bytes(), a[-1][4:])
+            code = 1 if err else 0
+        elif a[0] == "copyto":
+            Path(a[-1]).write_bytes(b"content")
+        else:
+            raise AssertionError("unexpected call: " + " ".join(a))
+        if stdout is None:
+            sys.stdout.write(out.decode())
+        elif stdout != subprocess.PIPE:
+            os.write(stdout, out)
+        return subprocess.CompletedProcess(cmd, code, out, err.encode())
+
+    def walk(self, a, folder, prefix=""):
+        for e in self.tree[folder]:
+            if e.get("Paper") and "--dropbox-show-all-exports" not in a:
+                e = dict(e, Name=e["Name"][:-6] + ".html")
+            yield dict(e, Path=prefix + e["Name"])
+            if e["IsDir"] and "-R" in a:
+                yield from self.walk(a, folder + "/" + e["Name"].lower(), prefix + e["Name"] + "/")
+
+    def upload(self, data, dest):
+        self.sent.append(data)
+        if self.lost:
+            return ""
+        data += b"!" if self.corrupt else b""
+        folder, _, name = dest.rpartition("/")
+        parts = folder.split("/")
+        for i in range(1, len(parts)):  # Dropbox creates the missing parents of an upload
+            here, up = "/".join(parts[: i + 1]).lower(), "/".join(parts[:i]).lower()
+            if here not in self.tree:
+                self.tree[here] = []
+                self.tree[up].append({"Name": parts[i], "IsDir": True, "Size": -1, "ID": "id:d", "ModTime": ""})
+        if self.half:
+            return "upload failed: connection reset"
+        self.tree[folder.lower()].append({"Name": name, "IsDir": False, "Size": len(data), "ID": "id:new", "ModTime": "",
+                                          "Hashes": {"dropbox": dropbox_hash(data)}})  # fmt: skip
+        return ""
 
 
 def folder(name):
@@ -60,7 +102,8 @@ def folder(name):
 
 
 def file(name, size=7, **more):
-    return {"Name": name, "IsDir": False, "Size": size, "ID": "id:" + name, "ModTime": "2026-12-29T10:00:00.000Z"} | more
+    return {"Name": name, "IsDir": False, "Size": size, "ID": "id:" + name, "ModTime": "2026-12-29T10:00:00.000Z",
+            "Hashes": {"dropbox": dropbox_hash(b"content")}} | more  # fmt: skip
 
 
 TREE = {
@@ -73,23 +116,28 @@ TREE = {
 }
 
 
-class Dropbox(unittest.TestCase):
+def load(d, workspace):
+    """The wrapper as a module, on test paths."""
+    loader = importlib.machinery.SourceFileLoader("dropbox_wrapper", str(RELAY / "bin/dropbox"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(module)
+    module.REAL, module.SECRET, module.WORKSPACE = str(d / "rclone"), str(d / "secret"), str(workspace)
+    return module
+
+
+@unittest.skipUnless(sys.platform == "linux", "the wrapper runs in the container and needs /proc: CI runs this")
+class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.d = Path(tmp.name).resolve()
         self.ws = self.d / "ws"
         self.ws.mkdir()
-        (self.d / "rclone").write_text(STUB)
-        (self.d / "rclone").chmod(0o755)
-        (self.d / "tree.json").write_text(json.dumps(TREE))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.ws)
         self.cs, self.rt = "cs" + "x" * 12, "rt" + "y" * 12
         self.secret()
-        src = (RELAY / "bin/dropbox").read_text()
-        for line, value in (("REAL = ", self.d / "rclone"), ("SECRET = ", self.d / "secret"), ("WORKSPACE = ", self.ws)):
-            old = next(x for x in src.splitlines() if x.startswith(line))
-            src = src.replace(old, f'{line}"{value}"', 1)
-        (self.d / "dropbox").write_text(src)
         (self.ws / "new.pdf").write_text("new file")
 
     def secret(self, **changes):
@@ -98,27 +146,43 @@ class Dropbox(unittest.TestCase):
              "allowed_folders": ["/Documents/Inbox", "/Temp"]} | changes  # fmt: skip
         (self.d / "secret").write_text(json.dumps({k: v for k, v in s.items() if v is not None}))
 
-    def run_dropbox(self, *args, **env):
-        return subprocess.run([sys.executable, "-I", str(self.d / "dropbox"), *args], capture_output=True, text=True,
-                              cwd=self.ws, env=os.environ | env)  # fmt: skip
+
+class Dropbox(Base):
+    def setUp(self):
+        super().setUp()
+        self.rclone = Rclone(TREE)
+        self.m = load(self.d, self.ws)
+        self.m.subprocess = types.SimpleNamespace(**{k: getattr(subprocess, k) for k in ("PIPE", "DEVNULL", "SubprocessError", "TimeoutExpired")})
+        self.m.subprocess.run = self.rclone
+        self.m.time = types.SimpleNamespace(sleep=lambda s: None)
+
+    def run_dropbox(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.m.run(list(args))
+        return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
 
     def calls(self):
-        f = self.d / "calls"
-        return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+        return self.rclone.calls
 
     def uploads(self):
         return [c["args"][-1] for c in self.calls() if c["args"][0] == "copyto"]
 
-    def ok(self, *args, **env):
-        p = self.run_dropbox(*args, **env)
+    def files(self):
+        return sorted(p.name for p in self.ws.iterdir())
+
+    def ok(self, *args):
+        p = self.run_dropbox(*args)
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout
 
     def refused(self, *args, why="", code=1):
+        before = self.files()
         p = self.run_dropbox(*args)
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
         self.assertIn(why, p.stderr)
-        self.assertEqual([c for c in self.calls() if c["args"][0] == "copyto"], [])
+        self.assertEqual(self.uploads(), [])
+        self.assertEqual(self.files(), before)
         return p.stderr
 
     def test_list(self):
@@ -132,7 +196,7 @@ class Dropbox(unittest.TestCase):
         self.assertEqual(self.ok("ls", "/Temp"), "")
 
     def test_list_hides_control_characters(self):
-        (self.d / "tree.json").write_text(json.dumps({"temp": [file("x\n\x1b[2Jy")]}))
+        self.rclone.tree = {"temp": [file("x\n\x1b[2Jy")]}
         out = self.ok("ls", "/Temp")
         self.assertEqual(len(out.splitlines()), 1)
         self.assertNotIn("\x1b", out)
@@ -153,7 +217,7 @@ class Dropbox(unittest.TestCase):
         self.ok("ls", "/DOCUMENTS/inbox/2026")
         self.assertEqual(self.calls()[-1]["args"][-1], "dbx:Documents/Inbox/2026")
         self.secret(allowed_folders=["/Pièces/"])
-        (self.d / "tree.json").write_text(json.dumps({"pièces": []}))
+        self.rclone.tree = {"pièces": []}
         self.ok("ls", "PiÈces")
         self.ok("ls", "pièces")
 
@@ -179,8 +243,7 @@ class Dropbox(unittest.TestCase):
         self.ok("get", "/Documents/Inbox/a.pdf", "other.pdf")
         self.assertTrue((self.ws / "other.pdf").exists())
         self.ok("get", "/Documents/Inbox/Note.html", ".")
-        copies = [c["args"] for c in self.calls() if c["args"][0] == "copyto"]
-        self.assertTrue(copies and all("--ignore-existing" in a for a in copies))
+        self.assertEqual(self.files(), ["Note.html", "b.pdf", "new.pdf", "other.pdf"])
 
     def test_get_refused(self):
         (self.ws / "out").symlink_to(self.d)
@@ -189,13 +252,62 @@ class Dropbox(unittest.TestCase):
             with self.subTest(dest):
                 self.refused("get", "/Documents/Inbox/a.pdf", dest, why=why)
         self.refused("get", "/Documents/Inbox/2026", ".", why="not found")
+        (self.ws / "nowhere").symlink_to(self.d / "x.pdf")
+        self.refused("get", "/Documents/Inbox/a.pdf", "nowhere", why="exists")
+        self.assertFalse((self.d / "x.pdf").exists())
+
+    def swap(self):
+        """What happens when a copy starts: the folder `sub` has become a link to a folder outside the workspace."""
+        (self.ws / "sub").mkdir()
+        (self.ws / "sub/f.txt").write_text("approved")
+        (self.d / "outside").mkdir()
+        (self.d / "outside/f.txt").write_text("not for you")
+
+        def swap():
+            (self.ws / "sub").rename(self.ws / "moved")
+            (self.ws / "sub").symlink_to(self.d / "outside")
+
+        self.rclone.before = swap
+
+    def test_get_in_a_folder_swapped_during_the_download(self):
+        self.swap()
+        self.ok("get", "/Documents/Inbox/a.pdf", "sub/a.pdf")
+        self.assertEqual(os.listdir(self.d / "outside"), ["f.txt"])
+        self.assertEqual((self.ws / "moved/a.pdf").read_text(), "content")
+
+    def test_put_from_a_folder_swapped_before_the_upload(self):
+        self.swap()
+        self.ok("put", "sub/f.txt", "/Temp/f.txt")
+        self.assertEqual(self.rclone.sent, [b"approved"])
+
+    def test_get_leaves_nothing_that_looks_complete(self):
+        late = subprocess.TimeoutExpired("rclone", 3600)
+        for fail, why in (("connection reset", "connection reset"), (late, "did not finish")):
+            with self.subTest(why):
+                self.rclone.fail = {"cat": fail}
+                self.refused("get", "/Documents/Inbox/a.pdf", "a.pdf", why=why)
+        self.rclone.fail = {}
+        for change in ({"Size": 8}, {"Hashes": {"dropbox": "0"}}, {"Hashes": None}):
+            with self.subTest(change):
+                self.rclone.tree["temp"] = [file("x.pdf", **change)] if "Size" not in change else [file("x.pdf", 8)]
+                self.refused("get", "/Temp/x.pdf", "x.pdf", why="not the file")
+
+    def test_get_does_not_replace_a_file_that_appeared(self):
+        self.rclone.before = lambda: (self.ws / "a.pdf").write_text("mine")
+        p = self.run_dropbox("get", "/Documents/Inbox/a.pdf", "a.pdf")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("appeared", p.stderr)
+        self.assertEqual((self.ws / "a.pdf").read_text(), "mine")
+        self.assertEqual(self.files(), ["a.pdf", "new.pdf"])
 
     def test_put(self):
         out = self.ok("put", "new.pdf", "/documents/Inbox/2026/Invoice.pdf")
         self.assertIn("/Documents/Inbox/2026/Invoice.pdf", out)
         self.assertIn("id:new", out)
         copy = next(c for c in self.calls() if c["args"][0] == "copyto")
-        self.assertEqual(copy["args"][-2:], [str(self.ws / "new.pdf"), "dbx:Documents/Inbox/2026/Invoice.pdf"])
+        self.assertRegex(copy["args"][-2], rf"^/proc/{os.getpid()}/fd/[0-9]+$")
+        self.assertEqual(copy["args"][-1], "dbx:Documents/Inbox/2026/Invoice.pdf")
+        self.assertEqual(self.rclone.sent, [b"new file"])
         self.assertIn("--ignore-existing", copy["args"])
 
     def test_put_checks_the_content_of_a_file_of_several_blocks(self):
@@ -207,13 +319,16 @@ class Dropbox(unittest.TestCase):
     def test_put_refused(self):
         (self.ws / "empty").mkdir()
         (self.ws / "link.pdf").symlink_to(self.d / "secret")
+        os.mkfifo(self.ws / "pipe")
         for src, dest, why in (
             ("new.pdf", "/Documents/Inbox/A.pdf", "already"), ("new.pdf", "/Documents/Inbox/a.PDF", "already"),
             ("new.pdf", "/Documents/Inbox/2026", "already"), ("new.pdf", "/Documents/Inbox/note.PAPER", "already"),
             ("new.pdf", "/Documents/Inbox/a.PDF/x.pdf", "is a file"), ("new.pdf", "/Documents/Inbox/2026 /x.pdf", "space"),
             ("new.pdf", "/Documents/Inbox/new/ 2026/x.pdf", "space"),
             (str(self.d / "secret"), "/Temp/x", "outside"), ("../secret", "/Temp/x", "outside"), ("link.pdf", "/Temp/x", "outside"),
-            ("empty", "/Temp/x", "not a file"), ("absent", "/Temp/x", "not a file"), ("new.pdf", "/Temp/", "file path"),
+            ("pipe", "/Temp/x", "not a file"), ("new.pdf", "/Temp/x.pdf ", "space"), ("new.pdf", "/Temp/ x.pdf", "space"),
+            ("new.pdf", "/Temp/x.pdf.", "dot"), ("new.pdf", "/Temp/a\\b.pdf", "special"), ("new.pdf", "/Temp/a\uff0fb.pdf", "special"),
+            ("new.pdf", "/Temp/new./x.pdf", "dot"), ("empty", "/Temp/x", "not a file"), ("absent", "/Temp/x", "not a file"), ("new.pdf", "/Temp/", "file path"),
             ("new.pdf", "/Temp/x/", "file path"),
         ):  # fmt: skip
             with self.subTest(f"{src} {dest}"):
@@ -228,8 +343,7 @@ class Dropbox(unittest.TestCase):
         self.assertIn("created 1 folder: /Temp/a\n", self.ok("put", "new.pdf", "/Temp/a/x.pdf"))
 
     def test_put_uses_the_existing_folder_whatever_its_case_or_accents(self):
-        tree = {"temp": [folder("Pie\u0300ces")], "temp/pie\u0300ces": []}
-        (self.d / "tree.json").write_text(json.dumps(tree))
+        self.rclone.tree = {"temp": [folder("Pie\u0300ces")], "temp/pie\u0300ces": []}
         self.assertNotIn("created", self.ok("put", "new.pdf", "/temp/PI\u00c8CES/x.pdf"))
         self.assertEqual(self.uploads(), ["dbx:Temp/Pie\u0300ces/x.pdf"])
 
@@ -240,23 +354,39 @@ class Dropbox(unittest.TestCase):
                 self.refused("put", "new.pdf", dest, why="allowed_folders")
 
     def test_put_that_fails_says_what_may_remain(self):
-        (self.d / "half").touch()
+        self.rclone.half = True
         p = self.run_dropbox("put", "new.pdf", "/Temp/a/b/x.pdf")
         self.assertEqual((p.returncode, p.stdout), (1, ""))
         self.assertIn("connection reset", p.stderr)
         self.assertIn("may have been created: /Temp/a, /Temp/a/b", p.stderr)
         p = self.run_dropbox("put", "new.pdf", "/Temp/x.pdf")
         self.assertNotIn("created", p.stderr)
+        self.rclone.fail = {"copyto": subprocess.TimeoutExpired("rclone", 3600)}
+        p = self.run_dropbox("put", "new.pdf", "/Temp/c/x.pdf")
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertIn("did not finish", p.stderr)
+        self.assertIn("may have been created: /Temp/c", p.stderr)
+
+    def test_put_that_cannot_be_checked_says_it_was_sent(self):
+        for n, fail in enumerate(("HTTP 500", "expired_access_token/", subprocess.TimeoutExpired("rclone", 300))):
+            with self.subTest(str(fail)):
+                self.rclone.fail = {}
+                self.rclone.before = lambda: self.rclone.fail.update(lsjson=fail)
+                p = self.run_dropbox("put", "new.pdf", f"/Temp/{n}/x.pdf")
+                self.assertEqual((p.returncode, p.stdout), (1, ""))
+                self.assertIn("sent, but", p.stderr)
+                self.assertIn(f"check /Temp/{n}/x.pdf before any new try", p.stderr)
+                self.assertIn(f"may have been created: /Temp/{n}", p.stderr)
 
     def test_put_not_confirmed_by_dropbox(self):
         for state in ("lost", "corrupt"):
             with self.subTest(state):
-                (self.d / state).touch()
+                setattr(self.rclone, state, True)
                 p = self.run_dropbox("put", "new.pdf", f"/Temp/{state}/x.pdf")
                 self.assertEqual((p.returncode, p.stdout), (1, ""))
                 self.assertIn(f"may have been created: /Temp/{state}", p.stderr)
                 self.assertIn("check", p.stderr)
-                (self.d / state).unlink()
+                setattr(self.rclone, state, False)
 
     def test_other_commands_refused(self):
         for args in (["sync", "a", "b"], ["move", "a", "b"], ["copy", "a", "b"], ["delete", "a"], ["deletefile", "a"], ["purge", "a"],
@@ -269,16 +399,17 @@ class Dropbox(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_every_call_is_contained(self):
-        self.ok("ls", "/Temp", RCLONE_DROPBOX_SHARED_FOLDERS="true", RCLONE_CONFIG="/x", RCLONE_LOG_FILE="/x", GH_TOKEN="t")
+        self.ok("ls", "/Temp")
         self.ok("cat", "/Documents/Inbox/a.pdf")
+        self.ok("get", "/Documents/Inbox/a.pdf", ".")
         self.ok("put", "new.pdf", "/Temp/x.pdf")
         for c in self.calls():
             self.assertEqual(c["args"][c["args"].index("--config") + 1], "")
             self.assertEqual(c["args"][c["args"].index("--retries") + 1], "1")
             self.assertFalse(any(self.cs in x or self.rt in x for x in c["args"]))
-            self.assertEqual({k for k in c["env"] if not k.startswith("RCLONE_CONFIG_DBX_")} - {"PATH", "HOME", "LC_CTYPE"}, set())
-            self.assertEqual({k for k in c["env"] if k.startswith("RCLONE_CONFIG_DBX_")},
-                             {f"RCLONE_CONFIG_DBX_{k}" for k in ("TYPE", "CLIENT_ID", "CLIENT_SECRET", "TOKEN")})  # fmt: skip
+            self.assertGreater(c["timeout"], 0)
+            self.assertFalse(any(str(self.ws) in x for x in c["args"]))  # no local path that rclone would open later
+            self.assertEqual(set(c["env"]), {"PATH", "HOME", *(f"RCLONE_CONFIG_DBX_{k}" for k in ("TYPE", "CLIENT_ID", "CLIENT_SECRET", "TOKEN"))})
 
     def test_secret(self):
         for change, why in (({"type": "drive"}, "type"), ({"token": None}, "token"), ({"client_id": ""}, "client_id"),
@@ -296,15 +427,72 @@ class Dropbox(unittest.TestCase):
         for error in ("couldn't fetch token: invalid_grant: maybe token expired?", "expired_access_token/", "invalid_access_token/..",
                       "missing_scope/.."):  # fmt: skip
             with self.subTest(error):
-                (self.d / "error").write_text(f"{error} {self.cs} {self.rt}")
+                self.rclone.error = f"{error} {self.cs} {self.rt}"
                 before = len(self.calls())
                 err = self.refused("ls", "/Temp", why="operator", code=4)
                 self.assertEqual(len(self.calls()), before + 1)
                 self.assertNotIn(self.cs, err)
                 self.assertNotIn(self.rt, err)
         self.assertIn("permission", err)
-        (self.d / "error").write_text(f"dial tcp: connection refused {self.cs}")
+        self.rclone.error = f"dial tcp: connection refused {self.cs}"
         self.assertNotIn(self.cs, self.refused("ls", "/Temp", why="connection refused"))
+
+    def test_the_example_secret_hides_no_word_of_an_error(self):
+        example = (RELAY / "local/secrets.map.example").read_text()
+        access = re.search(r'dropbox_remote.*access_token:"([^"]+)"', example)[1]
+        self.assertNotRegex(access, "^[a-z]+$")  # log-action masks it everywhere
+        for value in (access, "expired", "at"):
+            with self.subTest(value):
+                self.secret(token=json.dumps({"access_token": value, "refresh_token": self.rt}))
+                self.rclone.error = "expired_access_token/"
+                self.refused("ls", "/Temp", why="operator", code=4)
+        self.rclone.error = "HTTP 500 at path"
+        self.refused("ls", "/Temp", why="HTTP 500 at path")
+
+
+class Process(Base):
+    """The script itself, with a real process in place of rclone."""
+
+    STUB = f"""#!{sys.executable}
+import json, os, sys
+d, a = os.path.dirname(os.path.abspath(__file__)), sys.argv[1:]
+with open(d + "/env", "a") as f: f.write(" ".join(os.environ) + "\\n")
+if a[0] == "lsjson": print(open(d + "/list.json").read())
+elif a[0] == "cat": sys.stdout.write("content")
+else:
+    with open(d + "/sent", "w") as f: f.write(open(a[-2]).read())
+"""
+
+    def setUp(self):
+        super().setUp()
+        (self.d / "rclone").write_text(self.STUB)
+        (self.d / "rclone").chmod(0o755)
+        try:
+            subprocess.run([self.d / "rclone", "cat"], capture_output=True, check=True)
+        except PermissionError:
+            self.skipTest("the temporary folder forbids execution: set TMPDIR to another one")
+        src = (RELAY / "bin/dropbox").read_text()
+        for line, value in (("REAL = ", self.d / "rclone"), ("SECRET = ", self.d / "secret"), ("WORKSPACE = ", self.ws)):
+            old = next(x for x in src.splitlines() if x.startswith(line))
+            src = src.replace(old, f'{line}"{value}"', 1)
+        (self.d / "dropbox").write_text(src)
+
+    def script(self, *args, found=()):
+        (self.d / "list.json").write_text(json.dumps(found))
+        return subprocess.run([sys.executable, "-I", str(self.d / "dropbox"), *args], capture_output=True, text=True, cwd=self.ws,
+                              env=os.environ | {"RCLONE_CONFIG": "/x", "RCLONE_DROPBOX_SHARED_FOLDERS": "true", "GH_TOKEN": "t"})  # fmt: skip
+
+    def test_script(self):
+        a = [file("a.pdf")]
+        p = self.script("cat", "/Temp/a.pdf", found=a)
+        self.assertEqual((p.returncode, p.stdout), (0, "content"), p.stderr)
+        p = self.script("get", "/Temp/a.pdf", "b.pdf", found=a)
+        self.assertEqual((p.returncode, (self.ws / "b.pdf").read_text()), (0, "content"), p.stderr)
+        p = self.script("put", "new.pdf", "/Temp/x.pdf")  # the fixed listing never shows it
+        self.assertEqual((p.returncode, (self.d / "sent").read_text()), (1, "new file"), p.stderr)
+        self.assertEqual(self.script("delete", "/Temp/a.pdf").returncode, 2)
+        for names in (self.d / "env").read_text().splitlines()[1:]:  # the first is setUp's own call
+            self.assertEqual({k for k in names.split() if not k.startswith("RCLONE_CONFIG_DBX_")} - {"PATH", "HOME", "LC_CTYPE"}, set())
 
 
 class Repository(unittest.TestCase):
@@ -370,6 +558,11 @@ class Repository(unittest.TestCase):
         for hidden in ('drop""box put b.pdf /Temp/b.pdf', "drop\\box 2>/dev/null put b.pdf /Temp/b.pdf"):
             with self.subTest(hidden):
                 self.assertIn("/Temp/b.pdf", self.reason("dropbox put a.pdf /Temp/a.pdf\n" + hidden))
+        decoded = self.reason("dropbox $'\\x70ut' a.pdf \"/Temp/two words.pdf\"")
+        self.assertIn("dropbox put a.pdf '/Temp/two words.pdf'", decoded)
+        two = self.reason("dropbox put a.pdf /Temp/a.pdf\ndropbox $'put' b.pdf /Temp/b.pdf")
+        self.assertIn("/Temp/a.pdf", two)
+        self.assertIn("/Temp/b.pdf", two)
         both = self.reason("drive put a.pdf Invoices; dropbox put a.pdf /Temp/a.pdf")
         self.assertIn("Google Drive", both)
         self.assertIn("/Temp/a.pdf", both)

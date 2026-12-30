@@ -17,6 +17,10 @@ rclone always uploads in "overwrite" mode (backend/dropbox/dropbox.go, Update). 
 here, then by rclone's own check (--ignore-existing): a file that someone else creates at the same path between that check and
 the end of the upload is replaced. Dropbox then keeps it as an older version.
 
+Local files: rclone opens later, by itself, any path it is given, and a folder of that path may have become a link by then. So
+a local file is opened here, once, and checked on the open descriptor; rclone only gets that descriptor. A download goes to a
+`.partial` file, which takes its name once it is complete and checked.
+
 The secret dropbox_remote is the JSON of an rclone remote, plus `allowed_folders`. It is not an environment variable, which
 the relay could set itself. It reaches rclone in its environment, never in its arguments, and nothing is written to disk. The
 token reaches more than these folders: this tool holds the limit, not Dropbox.
@@ -27,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -36,6 +41,7 @@ REAL = "/usr/local/lib/rclone/rclone"
 SECRET = "/run/relay-secrets/dropbox_remote"
 WORKSPACE = "/workspace"
 CAT_MAX = 1024 * 1024
+HASHES = ("--hash", "--hash-type", "dropbox")
 HASH_BLOCK = 4 * 1024 * 1024  # https://www.dropbox.com/developers/reference/content-hash
 USAGE = """usage: dropbox ls | dropbox ls [-R] <folder> | dropbox cat <file> | dropbox get <file> <local path>
        dropbox put <local file> <new file path>"""
@@ -81,9 +87,17 @@ def split(path):
     return parts
 
 
-def content_hash(path):
+def fresh(name):
+    """A name that Dropbox and rclone keep as it is: rclone writes a final space or a backslash as another character, and reads
+    those characters back (backend/dropbox/dropbox.go, config.ConfigEncoding); Windows refuses a final dot."""
+    need(name == name.strip() and not name.endswith(".") and not re.search(r"[\\\u2400-\u2421\u201b\uff0f\uff3c]", name),
+         f"a new name may not have a space at an end, a final dot, a backslash or a special character: {clean(name)}")  # fmt: skip
+
+
+def content_hash(fd):
     blocks = hashlib.sha256()
-    with open(path, "rb") as f:
+    os.lseek(fd, 0, os.SEEK_SET)
+    with open(fd, "rb", closefd=False) as f:
         while block := f.read(HASH_BLOCK):
             blocks.update(hashlib.sha256(block).digest())
     return blocks.hexdigest()
@@ -116,7 +130,7 @@ class Remote:
             self.allowed = [[]]
         need(all(self.allowed), "secret dropbox_remote: allowed_folders has an entry that is empty, the root or not a path")
         self.secrets = [conf["client_secret"], conf["token"], *(token.get(k) for k in ("refresh_token", "access_token"))]
-        self.secrets = [s for s in self.secrets if isinstance(s, str) and s]
+        self.secrets = [s for s in self.secrets if isinstance(s, str) and len(s) >= 6]  # as log-action: no word is hidden
         self.env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "RCLONE_CONFIG_DBX_TYPE": "dropbox"}
         for name in ("client_id", "client_secret", "token"):
             self.env[f"RCLONE_CONFIG_DBX_{name.upper()}"] = conf[name]
@@ -132,21 +146,21 @@ class Remote:
     def roots(self):
         return ["/" + "/".join(a) for a in self.allowed]
 
-    def rclone(self, *args, capture=True, timeout=300):
+    def rclone(self, *args, stdout=subprocess.PIPE, timeout=300):
         cmd = [REAL, args[0], "--config", "", "--log-level", "ERROR", "--retries", "1", "--low-level-retries", "4",
                "--transfers", "1", "--checkers", "2", "--dropbox-batch-mode", "off", *args[1:]]  # fmt: skip
-        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE,
-                           timeout=timeout, env=self.env)  # fmt: skip
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.PIPE, timeout=timeout,
+                           env=self.env)  # fmt: skip  # fmt: skip
         if p.returncode != 0:
             err = p.stderr.decode(errors="replace").strip()
-            for value in self.secrets:
-                err = err.replace(value, "***")
             if "missing_scope" in err:
                 raise Expired("the Dropbox app lacks a permission: the operator adds it and authorises again (README, Dropbox)")
             if re.search(r"invalid_grant|invalid_client|unauthorized_client|empty token|(expired|invalid)_access_token", err):
                 raise Expired("Dropbox refuses the authorisation: the operator renews it (README, Dropbox). Do not retry")
             if p.returncode == 3:  # rclone's code for a missing directory
                 raise Missing("folder not found")
+            for value in self.secrets:
+                err = err.replace(value, "***")
             raise Refused(f"rclone: {clean(err[-400:])}")
         return p.stdout
 
@@ -162,16 +176,29 @@ class Remote:
     def file(self, path):
         allowed, below, name = self.target(path)
         folder = allowed + below
-        found = [e for e in self.items(folder, "--files-only") if not e["IsDir"] and key(e["Name"]) == key(name)]
+        found = [e for e in self.items(folder, "--files-only", *HASHES) if not e["IsDir"] and key(e["Name"]) == key(name)]
         need(found, f"file not found: {clean(path)}")
         need(len(found) == 1, f"{len(found)} files are named {clean(path)}: the operator renames one")
         return "dbx:" + "/".join([*folder, found[0]["Name"]]), found[0]
 
 
-def local(path):
-    real = os.path.realpath(path)
-    need(os.path.commonpath([real, WORKSPACE]) == WORKSPACE, f"{path} is outside {WORKSPACE}")
-    return real
+def opened(path, flags, what):
+    """A descriptor on a local file or folder, once its real place is known to be in the workspace; and that place."""
+    try:
+        fd = os.open(path, flags | os.O_CLOEXEC)
+    except OSError as e:
+        raise Refused(f"{what}: {clean(path)} ({e.strerror})") from None
+    real = os.readlink(f"/proc/self/fd/{fd}")
+    need(os.path.commonpath([real, WORKSPACE]) == WORKSPACE, f"{clean(path)} is outside {WORKSPACE}")
+    return fd, real
+
+
+def patience(size):  # an hour, and more for a large file: 50 kB/s at worst
+    return 3600 + max(size, 0) // 50_000
+
+
+def dropbox_hash(entry):
+    return (entry.get("Hashes") or {}).get("dropbox")
 
 
 def ls(remote, recursive, path):
@@ -184,28 +211,52 @@ def ls(remote, recursive, path):
 def cat(remote, path):
     source, e = remote.file(path)
     need(0 <= e["Size"] <= CAT_MAX, "too large or a Paper document: use dropbox get")
-    remote.rclone("cat", source, capture=False)
+    remote.rclone("cat", source, stdout=None)
 
 
 def get(remote, path, dest):
     source, e = remote.file(path)
-    if os.path.isdir(dest):
-        dest = os.path.join(dest, nfc(e["Name"]))
-    dest = local(dest)
-    need(os.path.isdir(os.path.dirname(dest)), f"no folder {os.path.dirname(dest)}")
-    need(not os.path.lexists(dest), f"{dest} exists: nothing is overwritten")
-    remote.rclone("copyto", "--ignore-existing", source, dest, timeout=None)
-    need(os.path.isfile(dest), "nothing was downloaded")
-    print(f"downloaded {clean(path)} to {clean(dest)} ({os.path.getsize(dest)} bytes)")
+    parent, name = (dest, nfc(e["Name"])) if os.path.isdir(dest) else os.path.split(dest)
+    need(name not in ("", ".", "..") and "/" not in name, f"not a file path: {clean(dest)}")
+    folder, real = opened(parent or ".", os.O_RDONLY | os.O_DIRECTORY, "no folder")
+    shown = clean(os.path.join(real, name))
+    try:
+        os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        raise Refused(f"{shown} exists: nothing is overwritten")
+    partial = f".{name[:50]}.{os.getpid()}.partial"
+    fd = os.open(partial, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=folder)
+    try:
+        remote.rclone("cat", source, stdout=fd, timeout=patience(e["Size"]))
+        size = os.fstat(fd).st_size
+        if e["Size"] >= 0:  # not a Paper document, whose export has neither size nor hash
+            same = size == e["Size"] and content_hash(fd) == dropbox_hash(e)
+            need(same, "the download is not the file Dropbox announced: nothing kept")
+        try:
+            os.link(partial, name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+        except FileExistsError:
+            raise Refused(f"{shown} appeared during the download: nothing is overwritten, nothing kept") from None
+    except subprocess.TimeoutExpired as late:
+        raise Refused(f"the download did not finish in {late.timeout} s: nothing kept") from None
+    finally:
+        try:
+            os.unlink(partial, dir_fd=folder)
+        except FileNotFoundError:
+            pass
+    print(f"downloaded {clean(path)} to {shown} ({size} bytes{', content hash checked' if e['Size'] >= 0 else ''})")
 
 
 def put(remote, source, path):
-    real = local(source)
-    need(os.path.isfile(real), f"not a file: {source}")
+    fd, _ = opened(source, os.O_RDONLY | os.O_NONBLOCK, "not a file")
+    about = os.fstat(fd)
+    need(stat.S_ISREG(about.st_mode), f"not a file: {clean(source)}")
     folder, below, name = remote.target(path)
+    fresh(name)
 
     def items():  # with every Paper document under its real name, which rclone hides or renames by default
-        return remote.items(folder, "--dropbox-show-all-exports", "--hash", "--hash-type", "dropbox")
+        return remote.items(folder, "--dropbox-show-all-exports", *HASHES)
 
     def same(found, wanted):
         return [e for e in found if key(e["Name"]) == key(wanted)]
@@ -219,7 +270,8 @@ def put(remote, source, path):
     for i, part in enumerate(below):  # the existing folders, in their own spelling
         entry = same(found, part)
         if not entry:
-            need(all(p == p.strip() for p in below[i:]), f"a new folder with a space at an end of its name: {clean(path)}")
+            for p in below[i:]:
+                fresh(p)
             created = ["/" + "/".join(folder + below[i : j + 1]) for j in range(i, len(below))]
             folder, found = folder + below[i:], []
             break
@@ -228,25 +280,34 @@ def put(remote, source, path):
         found = items()
     stored = "/".join([*folder, name])
     need(not same(found, name), f"/{clean(stored)} already exists: nothing is overwritten")
-    digest = content_hash(real)
+    digest = content_hash(fd)
     names = clean(", ".join(created))
     unsure = f". These folders may have been created: {names}" if created else ""
     try:
-        remote.rclone("copyto", "--ignore-existing", real, "dbx:" + stored, timeout=None)
+        # --copy-links: the descriptor of this process is a link of /proc, and its folder cannot be changed by anyone
+        remote.rclone("copyto", "--copy-links", "--ignore-existing", f"/proc/{os.getpid()}/fd/{fd}", "dbx:" + stored,
+                      timeout=patience(about.st_size))  # fmt: skip
     except Refused as e:
         raise type(e)(f"{e}{unsure}") from None
+    except subprocess.TimeoutExpired as late:
+        raise Refused(f"the upload did not finish in {late.timeout} s: "
+                      f"check /{clean(stored)} before any new try{unsure}") from None  # fmt: skip
+    trouble = ""
     for wait in (1, 2, 0):  # the listing may lag behind the upload
         try:
             found = same(items(), name)
         except Missing:
             found = []
-        if len(found) == 1 and (found[0].get("Hashes") or {}).get("dropbox") == digest:
+        except (Refused, KeyError, TypeError, ValueError, subprocess.SubprocessError) as e:
+            trouble = f" ({e if isinstance(e, Refused) else type(e).__name__})"
+            break
+        if len(found) == 1 and dropbox_hash(found[0]) == digest:
             if created:
                 print(f"created {len(created)} folder{'s' if len(created) > 1 else ''}: {names}")
             print(f"stored /{clean(stored)} ({found[0]['Size']} bytes, content hash checked, {found[0].get('ID', 'no id')})")
             return
         time.sleep(wait)
-    raise Refused(f"sent, but Dropbox does not show it as sent: check /{clean(stored)} before any new try{unsure}")
+    raise Refused(f"sent, but Dropbox does not show it as sent{trouble}: check /{clean(stored)} before any new try{unsure}")
 
 
 def main(argv):
@@ -272,12 +333,17 @@ def main(argv):
         put(remote, *args)
 
 
-if __name__ == "__main__":
+def run(argv):
     try:
-        main(sys.argv[1:])
+        main(argv)
     except Refused as e:
         print(e if isinstance(e, Usage) else f"dropbox (relay): {e}", file=sys.stderr)
-        sys.exit(e.code)
+        return e.code
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as e:
         print(f"dropbox (relay): unexpected answer or local error ({type(e).__name__})", file=sys.stderr)
-        sys.exit(1)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:]))

@@ -615,6 +615,84 @@ deny	find . -name '*.pdf' -exec dropbox put {} /Temp/{} ';'
 deny	dropbox put a.pdf /Temp/a.pdf<NL>drop""box put a.pdf /Temp/$D
 ask	X=1; echo $X<NL>dropbox put a.pdf /Temp/a.pdf
 allow	echo $D && dropbox ls /Temp
+# The subcommand is read as the shell reads it, for both tools: a call that is not exactly ls, cat or get asks, and one that
+# cannot be read is refused (hooks/guard-store.py).
+ask	dropbox $'put' a.pdf /Temp/a.pdf
+ask	dropbox $'\x70ut' a.pdf /Temp/a.pdf
+ask	dropbox $'\160\165\164' a.pdf /Temp/a.pdf
+ask	dropbox $"put" a.pdf /Temp/a.pdf
+ask	dropbox p""ut a.pdf /Temp/a.pdf
+ask	dropbox pu\t a.pdf /Temp/a.pdf
+ask	dropbox pu\<NL>t a.pdf /Temp/a.pdf
+ask	$'dropbox' $'put' a.pdf /Temp/a.pdf
+ask	bash -c "dropbox \$'put' a.pdf /Temp/a.pdf"
+ask	eval "dropbox \$'put' a.pdf /Temp/a.pdf"
+ask	ssh some-host "dropbox \$'put' a.pdf /Temp/a.pdf"
+ask	timeout 5 dropbox $'put' a.pdf /Temp/a.pdf
+ask	X=1 dropbox $'put' a.pdf /Temp/a.pdf
+ask	echo "$(dropbox $'put' a.pdf /Temp/a.pdf)"
+ask	echo `dropbox $'put' a.pdf /Temp/a.pdf`
+ask	if true; then dropbox $'put' a.pdf /Temp/a.pdf; fi
+ask	f() { dropbox $'put' a.pdf /Temp/a.pdf; }; f
+ask	case x in x) dropbox $'put' a.pdf /Temp/a.pdf;; esac
+ask	bash <<'EOF'<NL>dropbox $'put' a.pdf /Temp/a.pdf<NL>EOF
+ask	cat <<EOF | sh<NL>dropbox $'put' a.pdf /Temp/a.pdf<NL>EOF
+ask	bash <<< "dropbox \$'put' a.pdf /Temp/a.pdf"
+ask	python3 -X utf8 /usr/local/bin/dropbox $'put' a.pdf /Temp/a.pdf
+ask	python3 -c "import subprocess; subprocess.run(['dropbox', 'put', 'a.pdf', '/Temp/a.pdf'])"
+ask	find . -name a.pdf -exec dropbox $'put' a.pdf /Temp/a.pdf ';'
+ask	d=dropbox; $d put a.pdf /Temp/a.pdf
+ask	alias t=dropbox; t put a.pdf /Temp/a.pdf
+ask	dropbox delete /Temp/a.pdf
+deny	S=put; dropbox $S a.pdf /Temp/a.pdf
+deny	dropbox ${IFS}put a.pdf /Temp/a.pdf
+deny	dropbox $(echo put) a.pdf /Temp/a.pdf
+deny	dropbox `echo put` a.pdf /Temp/a.pdf
+deny	dropbox pu? a.pdf /Temp/a.pdf
+deny	dropbox {put,a.pdf,/Temp/a.pdf}
+deny	{dropbox,put,a.pdf,/Temp/a.pdf}
+deny	f() { dropbox "$@"; }; f put a.pdf /Temp/a.pdf
+deny	echo put a.pdf /Temp/a.pdf | xargs dropbox
+allow	dropbox
+allow	dropbox ls "$D" && echo done
+allow	dropbox 'ls' /Temp | head -3
+allow	dropbox ls /Temp 2>/dev/null; echo $?
+allow	for f in a b; do dropbox get "/Temp/$f" .; done
+allow	xargs -I{} dropbox cat /Temp/{} < list.txt
+allow	git commit -m "relay: dropbox, read the subcommand (it's \$done)"
+allow	grep -rn dropbox docs | head
+allow	cd /workspace/outbox/dropbox && ls
+allow	mkdir -p dropbox && du -sh dropbox
+allow	echo the dropbox is ready
+allow	command -v dropbox
+allow	cat > n.md <<'EOF'<NL>dropbox is a tool, it's fine<NL>EOF
+allow	gh pr create --title "dropbox: a tool" --body-file b.md
+allow	for d in dropbox drive; do ls bin/$d; done
+allow	X=$'a\tb'; echo "$X"
+ask	drive delete Invoices
+allow	drive
+allow	drive ls "$D" && echo done
+allow	drive 'ls' /Temp | head -3
+allow	drive ls /Temp 2>/dev/null; echo $?
+allow	for f in a b; do drive get "/Temp/$f" .; done
+allow	xargs -I{} drive cat /Temp/{} < list.txt
+allow	git commit -m "relay: drive, read the subcommand (it's \$done)"
+allow	grep -rn drive docs | head
+allow	cd /workspace/outbox/drive && ls
+allow	mkdir -p drive && du -sh drive
+allow	echo the drive is ready
+allow	command -v drive
+allow	cat > n.md <<'EOF'<NL>drive is a tool, it's fine<NL>EOF
+allow	gh pr create --title "drive: a tool" --body-file b.md
+allow	for d in dropbox drive; do ls bin/$d; done
+allow	X=$'a\tb'; echo "$X"
+ask	eval "$(cat <<'Q'<NL>dropbox $'put' a.pdf /Temp/a.pdf<NL>Q<NL>)"
+ask	bash -c "$(echo dropbox "\$'put'" a.pdf /Temp/a.pdf)"
+ask	echo "dropbox \$'put' a.pdf /Temp/a.pdf" | cat | sh
+allow	git commit -m "$(cat <<'EOF'<NL>dropbox is a tool, it's fine<NL>EOF<NL>)"
+allow	echo "dropbox is ready" | tee -a notes.txt
+allow	git commit -m "$(cat <<'EOF'<NL>drive is a tool, it's fine<NL>EOF<NL>)"
+allow	echo "drive is ready" | tee -a notes.txt
 ask	python3 /usr/local/bin/dropbox put a.pdf /Temp/a.pdf
 ask	dropbox 2>/dev/null put a.pdf /Temp/a.pdf
 ask	dropbox >log put a.pdf /Temp/a.pdf
