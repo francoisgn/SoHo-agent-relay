@@ -122,7 +122,7 @@ Jeton setup-token (seulement sans login complet) :
 | Certificat du NAS (Let's Encrypt) | `relay-acme` : acme.sh 3.1.7 figé dans l'image (SHA-256 vérifié), DNS-01 par l'API Gandi LiveDNS (aucun port ouvert), hook `synology_dsm` vers DSM joint par son nom (`RELAY_ACME_HOSTS_ENTRY`) | `gandi_livedns_token` → `GANDI_LIVEDNS_TOKEN` (PAT limité au domaine) ou `gandi_livedns_key` → `GANDI_LIVEDNS_KEY` (clé legacy, tout le compte), `syno_acme_password` → `SYNO_ACME_PASSWORD` (administrateur DSM dédié) | acme.sh enregistre jeton et mot de passe dans sa conf : `relay-acme` les purge à chaque sortie. Écritures de zone hors ACME sur approbation |
 | Gmail (boîte de l'opérateur) | `inbox-butler` ([gcp-inbox-butler](https://github.com/francoisgn/gcp-inbox-butler), figé par SHA de commit) en commande et en serveur MCP ; `jsonnet` (go-jsonnet 0.22.0, SHA-256 vérifié) pour évaluer une config de filtres ([détail](#gmail-inbox-butler)) | `inbox_butler_credentials` (client OAuth « Desktop app », JSON) : **pas** de variable d'environnement, lié en `~/.config/inbox-butler/credentials.json` ; jeton `token.json` (600) dans le même dossier, home persistant | lecture, brouillons, libellés, `filters test/diff/export` libres ; `filters apply` (commande ou MCP), `auth` et `mcp` sur approbation ; envoi, transfert, corbeille et spam refusés par l'outil lui-même ; lire, copier ou envoyer les fichiers OAuth refusé (`deny` + `guard-bash`) ; connecteur claude.ai en secours : lecture, brouillons et libellés seulement (`deny` + liste blanche `guard-mail`) |
 | Google Drive (un dossier de l'opérateur) | wrapper `drive ls\|cat\|get\|put` ([détail](#google-drive-73)) sur rclone 1.76.1 (image officielle, figée par digest) | `drive_remote` (remote rclone en JSON) : **pas** de variable d'environnement, lu par le wrapper seul, jamais en argument | `ls`, `cat`, `get` libres ; `put` sur approbation ; ni suppression, ni écrasement, ni déplacement, ni création de dossier, ni partage ; vrai binaire refusé (`guard-bash`) ; connecteurs claude.ai en secours, sur **tout** le Drive : lecture et `create_file` sur approbation, nouveau dossier et reste refusés (`deny` + `guard-drive`) ; Google Docs, Sheets et Slides : chaque appel sur approbation |
-| Dropbox (des dossiers choisis par l'opérateur) | wrapper `dropbox ls\|cat\|get\|put` ([détail](#dropbox-36)) sur le même rclone que Drive | `dropbox_remote` (remote rclone en JSON, plus `allowed_folders`) : **pas** de variable d'environnement, lu par le wrapper seul, jamais en argument | sans `allowed_folders`, aucun accès ; `ls`, `cat`, `get` libres dans ces dossiers ; `put` sur approbation ; ni suppression, ni écrasement, ni déplacement, ni création de dossier, ni partage ; vrai binaire refusé (`guard-bash`) ; connecteur claude.ai en secours, sur **tout** le Dropbox : lecture et nouveau fichier sur approbation, le reste refusé (`deny` + `guard-dropbox`) |
+| Dropbox (des dossiers choisis par l'opérateur) | wrapper `dropbox ls\|cat\|get\|put` ([détail](#dropbox-36)) sur le même rclone que Drive | `dropbox_remote` (remote rclone en JSON, plus `allowed_folders`) : **pas** de variable d'environnement, lu par le wrapper seul, jamais en argument | sans `allowed_folders`, aucun accès ; `ls`, `cat`, `get` libres dans ces dossiers ; `put` sur approbation, chemin affiché en entier, dossier manquant créé ; ni suppression, ni écrasement, ni déplacement, ni partage ; vrai binaire refusé (`guard-bash`) ; connecteur claude.ai : lecture libre sur **tout** le Dropbox, nouveau fichier et réponses avec liens sur approbation, le reste refusé ([détail](#dropbox-36)) |
 | UniFi Network (API d'intégration locale de la console) | wrapper `unifi get\|post\|put\|patch\|delete /v1/…` sur `$UNIFI_URL/proxy/network/integration`, en-tête `X-API-KEY` | `unifi_api_key`, lue par le wrapper (jamais en argument) ; aussi exportée en `UNIFI_API_KEY` comme les autres secrets | `unifi get` libre ; toute écriture sur approbation, y compris par `curl` brut avec la clé. La clé locale n'a pas de scope : la politique est la seule limite |
 
 Doc UniFi pour agents IA (point d'entrée, à donner au relais) :
@@ -325,13 +325,19 @@ Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config r
 | `dropbox ls [-R] <dossier>` | liste : type, taille, date, id, chemin |
 | `dropbox cat <fichier>` | affiche un fichier (1 Mio au plus) |
 | `dropbox get <fichier> <chemin local>` | télécharge dans `/workspace` ; un document Paper sort en `.html` |
-| `dropbox put <fichier local> <nouveau chemin>` | dépose un **nouveau** fichier dans un dossier existant, sur approbation, puis vérifie son [empreinte](https://www.dropbox.com/developers/reference/content-hash) |
+| `dropbox put <fichier local> <nouveau chemin>` | dépose un **nouveau** fichier, sur approbation, crée les dossiers manquants et les nomme, puis vérifie son [empreinte](https://www.dropbox.com/developers/reference/content-hash) |
 
 - **Dossiers autorisés** : la liste `allowed_folders` du secret. Absente, vide ou avec la racine : aucun accès. Elle est dans
   le secret, pas dans `.env` : le relais pourrait changer lui-même une variable d'environnement.
 - **Casse** : Dropbox [ne la distingue pas](https://rclone.org/dropbox/#limitations). `A.pdf` et `a.PDF` sont donc le même fichier, et `put` refuse le second.
-- **Dossiers** : aucun n'est créé (Dropbox le ferait de lui-même). Un fichier déposé est visible de tous ceux qui voient son
-  dossier : à vérifier avant d'approuver.
+- **Dossiers manquants** : créés avec le fichier, sous un dossier autorisé seulement (décision de l'opérateur, 2026-12-30). C'est
+  Dropbox qui les crée pendant l'envoi, avec le seul droit `files.content.write`
+  ([`WriteConflictError.file_ancestor`](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone)). Un dossier existant est
+  retrouvé sans tenir compte de la casse. Un dossier autorisé absent est refusé, jamais créé : sans doute une faute dans le
+  secret. Si l'envoi échoue, le message nomme les dossiers qui ont pu être créés ; le relais ne les supprime pas.
+- **Confirmation** : une faute de frappe crée un dossier. La question sur le téléphone montre donc la commande en entier, et
+  `guard-bash` refuse un `dropbox put` dont le chemin n'est pas lisible (variable, substitution, `xargs`, `find -exec`).
+- **Partage** : un fichier déposé est visible de tous ceux qui voient son dossier. À vérifier avant d'approuver.
 - 🟠 **Écrasement, limite connue** : rclone envoie toujours en mode `overwrite`
   ([source](https://github.com/rclone/rclone/blob/v1.76.1/backend/dropbox/dropbox.go), `Update`). Le refus vient de deux
   contrôles avant l'envoi : la liste du dossier, puis `--ignore-existing`. Un fichier créé par quelqu'un d'autre au même
@@ -339,14 +345,26 @@ Code de sortie 4 : autorisation expirée ou révoquée. Refaire `rclone config r
   ([30 jours ou plus selon l'offre](https://help.dropbox.com/delete-restore/recover-older-versions)).
 - 🟠 **Les dossiers autorisés ne sont pas une frontière de sécurité** : le jeton ouvre tout le Dropbox, et le droit d'écrire
   (`files.content.write`) permet aussi de supprimer. La limite est tenue par le wrapper, `guard-bash` et la politique.
-- Même limite que Drive : `guard-bash` confirme tout texte qui contient `dropbox put` ; un appel qui ne l'écrit pas (variable,
+- Même limite que Drive : `guard-bash` confirme tout texte qui contient `dropbox put` ; un appel qui ne l'écrit pas (nom de commande dans une variable,
   script enregistré) n'est pas confirmé, mais reste borné par le wrapper. Le secret aussi est caché aux commandes, pas à un
   programme écrit exprès pour le lire.
 
+Connecteur Dropbox de claude.ai (`guard-dropbox`), tel que décidé par l'opérateur le 2026-12-30 :
+
+| Classe | Outils |
+|---|---|
+| libre | `search`, `list_folder`, `fetch`, `get_file_metadata`, `file_preview`, `check_job_status`, `who_am_i`, `paper_read_document`, `paper_list_recent_docs`, `paper_get_doc_history` |
+| sur approbation : nouveau fichier | `create_file`, `put_file` vers un chemin |
+| sur approbation : réponse avec des liens | `get_files` (téléchargements temporaires), `list_shared_links`, `get_shared_link_metadata`, `list_file_requests`, `get_file_request` |
+| refusé | tout le reste : `delete`, `move`, `copy`, `create_folder`, `create_shared_link`, `download_link`, `create_file_request`, `put_file` sur un fichier existant, éditions Paper, signatures, tout outil nouveau |
+
+🟠 Ces lectures libres couvrent **tout** le Dropbox, pas seulement les dossiers autorisés. C'est la différence avec Google Drive,
+dont chaque lecture par connecteur est confirmée : le relais lisait déjà ainsi le Dropbox, et l'opérateur a choisi de le garder.
+
 Mise en service, sur le Mac :
 
-1. [App Console](https://www.dropbox.com/developers/apps/create) : *Scoped access*, *Full Dropbox*. Si un seul dossier dédié
-   suffit, *App folder* est plus sûr : Dropbox limite alors lui-même le jeton à ce dossier, d'où partent les chemins.
+1. [App Console](https://www.dropbox.com/developers/apps/create) : *Scoped access*, *Full Dropbox* (choix de l'opérateur, 2026-12-30).
+   Plus strict : *App folder*, où Dropbox limite lui-même le jeton à un dossier dédié, d'où partent les chemins.
    Onglet *Permissions* : `files.metadata.read`, `files.content.read`, `files.content.write` ;
    décocher tout le reste de ce qui peut l'être, `sharing.*` compris ([droit requis par appel](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone)).
 2. Ne pas passer par `rclone config` : il demande aussi `sharing.write` et `files.metadata.write`, inutiles ici. Ouvrir

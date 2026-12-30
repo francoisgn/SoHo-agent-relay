@@ -604,7 +604,17 @@ ask	/usr/local/bin/dropbox put a.pdf /Temp/a.pdf
 ask	bash -c 'dropbox put a.pdf /Temp/a.pdf'
 ask	dropbox "put" a.pdf /Temp/a.pdf
 ask	dropbox \<NL>put a.pdf /Temp/a.pdf
-ask	for f in *.pdf; do dropbox put "$f" "/Temp/$f"; done
+# A missing folder is created: a path the operator cannot read in the confirmation is refused.
+deny	for f in *.pdf; do dropbox put "$f" "/Temp/$f"; done
+deny	D=/Temp/x.pdf; dropbox put a.pdf "$D"
+deny	dropbox put a.pdf /Temp/`date +%Y`/a.pdf
+deny	dropbox 2>/dev/null put a.pdf ${D}/a.pdf
+deny	dropbox put a.pdf \<NL>$D
+deny	echo a.pdf /Temp/a.pdf | xargs dropbox put
+deny	find . -name '*.pdf' -exec dropbox put {} /Temp/{} ';'
+deny	dropbox put a.pdf /Temp/a.pdf<NL>drop""box put a.pdf /Temp/$D
+ask	X=1; echo $X<NL>dropbox put a.pdf /Temp/a.pdf
+allow	echo $D && dropbox ls /Temp
 ask	python3 /usr/local/bin/dropbox put a.pdf /Temp/a.pdf
 ask	dropbox 2>/dev/null put a.pdf /Temp/a.pdf
 ask	dropbox >log put a.pdf /Temp/a.pdf

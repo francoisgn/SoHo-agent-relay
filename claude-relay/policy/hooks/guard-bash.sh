@@ -343,9 +343,23 @@ fi
 if grep -Eq '(^|[^A-Za-z0-9_-])drive[[:space:]]+put([^A-Za-z0-9_-]|$)' <<<"$flat"$'\n'"$noredir"; then
   ask "a new file on Google Drive: check the file, the folder and who can see it"
 fi
-# Same for Dropbox (#36).
-if grep -Eq '(^|[^A-Za-z0-9_-])dropbox[[:space:]]+put([^A-Za-z0-9_-]|$)' <<<"$flat"$'\n'"$noredir"; then
-  ask "a new file on Dropbox: check the file, the folder and who can see it"
+# Same for Dropbox (#36). A missing folder is created, so a typo makes one: the question shows each line that
+# stores a file, uncut, and a line whose path cannot be read (expansion, xargs, find's {}) is refused.
+DBX='(^|[^A-Za-z0-9_-])dropbox[[:space:]]+put([^A-Za-z0-9_-]|$)'
+if grep -Eq "$DBX" <<<"$flat"$'\n'"$noredir"; then
+  joined=${raw_cmd//$'\\\n'/}
+  shown=""
+  while IFS= read -r line; do
+    [[ ${line//[\"\'\\]/} == *put* ]] || continue # no process for the other lines: the hook has 10 s
+    bare=$(sed -E "s/[\"'\\\\]//g; p; s/(&|[0-9]*)>>?&?[[:space:]]*[^[:space:];&|)]+/ /g" <<<"$line")
+    ! grep -Eq "$DBX" <<<"$bare" || shown+="${shown:+ | }$line"
+  done <<<"$joined"
+  shown=${shown:-$joined}
+  if grep -Eq '[$`]|\{\}' <<<"$shown" || grep -Eq "(^|[^A-Za-z0-9_-])xargs[[:space:]].*dropbox" <<<"$joined"; then
+    deny "the operator must read the whole path to confirm it. Write 'dropbox put <file> <path>' in full, one file at a time, without variable, substitution, xargs or find -exec, on a line of its own"
+  fi
+  # Added to another question, never hidden by it.
+  ask_reason="${ask_reason:+$ask_reason. Also: }a new file on Dropbox (a missing folder is created): check the path, letter by letter, and who can see it: $shown"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then

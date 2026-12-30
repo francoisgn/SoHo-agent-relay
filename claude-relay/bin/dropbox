@@ -7,8 +7,11 @@
     dropbox get <file> <local path>             download into /workspace
     dropbox put <local file> <new file path>    store a new file; confirmed on the operator's phone (guard-bash)
 
-Nothing else: no delete, move, overwrite, new folder or sharing. Dropbox ignores the case of a path and creates missing
-folders by itself: names are compared without case, and the folder of a new file must exist.
+Nothing else: no delete, move, overwrite or sharing. Dropbox ignores the case of a path: names are compared without case.
+A folder missing on the way to a new file is created with it (operator's decision, 2026-12-30), by Dropbox itself during the
+upload, with the right to write files (files.stone, WriteConflictError.file_ancestor: "create the required parent folders").
+The folders that exist are found by listing, so that no near-duplicate appears, and an allowed folder is never created: a
+missing one is probably a typo in the secret.
 
 rclone always uploads in "overwrite" mode (backend/dropbox/dropbox.go, Update). The refusal to overwrite is held by a listing
 here, then by rclone's own check (--ignore-existing): a file that someone else creates at the same path between that check and
@@ -35,7 +38,7 @@ WORKSPACE = "/workspace"
 CAT_MAX = 1024 * 1024
 HASH_BLOCK = 4 * 1024 * 1024  # https://www.dropbox.com/developers/reference/content-hash
 USAGE = """usage: dropbox ls | dropbox ls [-R] <folder> | dropbox cat <file> | dropbox get <file> <local path>
-       dropbox put <local file> <new file path in an existing folder>"""
+       dropbox put <local file> <new file path>"""
 
 
 class Refused(Exception):
@@ -48,6 +51,10 @@ class Usage(Refused):
 
 class Expired(Refused):
     code = 4
+
+
+class Missing(Refused):
+    pass
 
 
 def need(condition, why):
@@ -115,11 +122,11 @@ class Remote:
             self.env[f"RCLONE_CONFIG_DBX_{name.upper()}"] = conf[name]
 
     def path(self, path):
-        """The path sent to rclone. Its allowed part is the operator's own spelling, never the caller's."""
+        """The allowed folder that holds a path, in the operator's own spelling (the one sent to rclone), and the rest."""
         parts = split(path)
-        for allowed in self.allowed:
+        for allowed in sorted(self.allowed, key=len, reverse=True):
             if [key(p) for p in parts[: len(allowed)]] == [key(p) for p in allowed]:
-                return allowed + parts[len(allowed) :]
+                return allowed, parts[len(allowed) :]
         raise Refused(f"{clean(path)} is outside the allowed folders: {clean(', '.join(self.roots()))}")
 
     def roots(self):
@@ -139,7 +146,7 @@ class Remote:
             if re.search(r"invalid_grant|invalid_client|unauthorized_client|empty token|(expired|invalid)_access_token", err):
                 raise Expired("Dropbox refuses the authorisation: the operator renews it (README, Dropbox). Do not retry")
             if p.returncode == 3:  # rclone's code for a missing directory
-                raise Refused("folder not found (never created here: the operator creates it)")
+                raise Missing("folder not found")
             raise Refused(f"rclone: {clean(err[-400:])}")
         return p.stdout
 
@@ -147,13 +154,14 @@ class Remote:
         return json.loads(self.rclone("lsjson", *flags, "dbx:" + "/".join(folder)))
 
     def target(self, path):
-        """The folder and the name of a file path, inside an allowed folder."""
-        parts = self.path(path)
-        need(not path.endswith("/") and parts not in self.allowed, f"not a file path: {clean(path)}")
-        return parts[:-1], parts[-1]
+        """The allowed folder, the folders below it and the name of a file path."""
+        allowed, rest = self.path(path)
+        need(rest and not path.endswith("/"), f"not a file path: {clean(path)}")
+        return allowed, rest[:-1], rest[-1]
 
     def file(self, path):
-        folder, name = self.target(path)
+        allowed, below, name = self.target(path)
+        folder = allowed + below
         found = [e for e in self.items(folder, "--files-only") if not e["IsDir"] and key(e["Name"]) == key(name)]
         need(found, f"file not found: {clean(path)}")
         need(len(found) == 1, f"{len(found)} files are named {clean(path)}: the operator renames one")
@@ -167,7 +175,8 @@ def local(path):
 
 
 def ls(remote, recursive, path):
-    for e in sorted(remote.items(remote.path(path), *(["-R"] if recursive else [])), key=lambda e: e["Path"]):
+    allowed, below = remote.path(path)
+    for e in sorted(remote.items(allowed + below, *(["-R"] if recursive else [])), key=lambda e: e["Path"]):
         size = "-" if e["IsDir"] or e["Size"] < 0 else str(e["Size"])
         print("\t".join(("dir" if e["IsDir"] else "file", size, e["ModTime"][:16], clean(e.get("ID", "-")), clean(e["Path"]))))
 
@@ -193,23 +202,51 @@ def get(remote, path, dest):
 def put(remote, source, path):
     real = local(source)
     need(os.path.isfile(real), f"not a file: {source}")
-    folder, name = remote.target(path)
+    folder, below, name = remote.target(path)
+
+    def items():  # with every Paper document under its real name, which rclone hides or renames by default
+        return remote.items(folder, "--dropbox-show-all-exports", "--hash", "--hash-type", "dropbox")
+
+    def same(found, wanted):
+        return [e for e in found if key(e["Name"]) == key(wanted)]
+
+    try:
+        found = items()
+    except Missing:
+        raise Refused(f"the allowed folder /{clean('/'.join(folder))} does not exist, and is never created: "
+                      "the operator checks allowed_folders in the secret") from None  # fmt: skip
+    created = []
+    for i, part in enumerate(below):  # the existing folders, in their own spelling
+        entry = same(found, part)
+        if not entry:
+            need(all(p == p.strip() for p in below[i:]), f"a new folder with a space at an end of its name: {clean(path)}")
+            created = ["/" + "/".join(folder + below[i : j + 1]) for j in range(i, len(below))]
+            folder, found = folder + below[i:], []
+            break
+        need(entry[0]["IsDir"], f"/{clean('/'.join([*folder, part]))} is a file, not a folder")
+        folder = [*folder, entry[0]["Name"]]
+        found = items()
     stored = "/".join([*folder, name])
-
-    def same():  # with every Paper document under its real name, which rclone hides or renames by default
-        found = remote.items(folder, "--dropbox-show-all-exports", "--hash", "--hash-type", "dropbox")
-        return [e for e in found if key(e["Name"]) == key(name)]
-
-    need(not same(), f"/{clean(stored)} already exists: nothing is overwritten")
+    need(not same(found, name), f"/{clean(stored)} already exists: nothing is overwritten")
     digest = content_hash(real)
-    remote.rclone("copyto", "--ignore-existing", real, "dbx:" + stored, timeout=None)
+    names = clean(", ".join(created))
+    unsure = f". These folders may have been created: {names}" if created else ""
+    try:
+        remote.rclone("copyto", "--ignore-existing", real, "dbx:" + stored, timeout=None)
+    except Refused as e:
+        raise type(e)(f"{e}{unsure}") from None
     for wait in (1, 2, 0):  # the listing may lag behind the upload
-        found = same()
+        try:
+            found = same(items(), name)
+        except Missing:
+            found = []
         if len(found) == 1 and (found[0].get("Hashes") or {}).get("dropbox") == digest:
+            if created:
+                print(f"created {len(created)} folder{'s' if len(created) > 1 else ''}: {names}")
             print(f"stored /{clean(stored)} ({found[0]['Size']} bytes, content hash checked, {found[0].get('ID', 'no id')})")
             return
         time.sleep(wait)
-    raise Refused(f"sent, but Dropbox does not show it as sent: check /{clean(stored)} before any new try")
+    raise Refused(f"sent, but Dropbox does not show it as sent: check /{clean(stored)} before any new try{unsure}")
 
 
 def main(argv):

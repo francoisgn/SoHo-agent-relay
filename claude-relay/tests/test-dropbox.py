@@ -38,6 +38,15 @@ elif a[0] == "copyto":
             data = open(src, "rb").read() + (b"!" if os.path.exists(d + "/corrupt") else b"")
             blocks = [hashlib.sha256(data[i:i + 4194304]).digest() for i in range(0, len(data), 4194304)]
             folder, _, name = dst[4:].rpartition("/")
+            parts = folder.split("/")
+            for i in range(1, len(parts)):  # Dropbox creates the missing parents of an upload
+                here, up = "/".join(parts[:i + 1]).lower(), "/".join(parts[:i]).lower()
+                if here not in tree:
+                    tree[here] = []
+                    tree[up].append({{"Name": parts[i], "IsDir": True, "Size": -1, "ID": "id:d", "ModTime": ""}})
+            if os.path.exists(d + "/half"):
+                json.dump(tree, open(d + "/tree.json", "w"))
+                sys.exit("upload failed: connection reset")
             tree[folder.lower()].append({{"Name": name, "IsDir": False, "Size": len(data), "ID": "id:new", "ModTime": "",
                 "Hashes": {{"dropbox": hashlib.sha256(b"".join(blocks)).hexdigest()}}}})
             json.dump(tree, open(d + "/tree.json", "w"))
@@ -96,6 +105,9 @@ class Dropbox(unittest.TestCase):
     def calls(self):
         f = self.d / "calls"
         return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+    def uploads(self):
+        return [c["args"][-1] for c in self.calls() if c["args"][0] == "copyto"]
 
     def ok(self, *args, **env):
         p = self.run_dropbox(*args, **env)
@@ -198,7 +210,8 @@ class Dropbox(unittest.TestCase):
         for src, dest, why in (
             ("new.pdf", "/Documents/Inbox/A.pdf", "already"), ("new.pdf", "/Documents/Inbox/a.PDF", "already"),
             ("new.pdf", "/Documents/Inbox/2026", "already"), ("new.pdf", "/Documents/Inbox/note.PAPER", "already"),
-            ("new.pdf", "/Documents/Inbox/2027/x.pdf", "not found"),
+            ("new.pdf", "/Documents/Inbox/a.PDF/x.pdf", "is a file"), ("new.pdf", "/Documents/Inbox/2026 /x.pdf", "space"),
+            ("new.pdf", "/Documents/Inbox/new/ 2026/x.pdf", "space"),
             (str(self.d / "secret"), "/Temp/x", "outside"), ("../secret", "/Temp/x", "outside"), ("link.pdf", "/Temp/x", "outside"),
             ("empty", "/Temp/x", "not a file"), ("absent", "/Temp/x", "not a file"), ("new.pdf", "/Temp/", "file path"),
             ("new.pdf", "/Temp/x/", "file path"),
@@ -206,12 +219,42 @@ class Dropbox(unittest.TestCase):
             with self.subTest(f"{src} {dest}"):
                 self.refused("put", src, dest, why=why)
 
+    def test_put_creates_the_missing_folders_and_names_them(self):
+        out = self.ok("put", "new.pdf", "/documents/inbox/2026/Invoices/March/x.pdf")
+        self.assertEqual(self.uploads(), ["dbx:Documents/Inbox/2026/Invoices/March/x.pdf"])
+        self.assertIn("created 2 folders: /Documents/Inbox/2026/Invoices, /Documents/Inbox/2026/Invoices/March\n", out)
+        self.assertNotIn("created", self.ok("put", "new.pdf", "/Documents/Inbox/2026/INVOICES/march/y.pdf"))
+        self.assertEqual(self.uploads()[-1], "dbx:Documents/Inbox/2026/Invoices/March/y.pdf")
+        self.assertIn("created 1 folder: /Temp/a\n", self.ok("put", "new.pdf", "/Temp/a/x.pdf"))
+
+    def test_put_uses_the_existing_folder_whatever_its_case_or_accents(self):
+        tree = {"temp": [folder("Pie\u0300ces")], "temp/pie\u0300ces": []}
+        (self.d / "tree.json").write_text(json.dumps(tree))
+        self.assertNotIn("created", self.ok("put", "new.pdf", "/temp/PI\u00c8CES/x.pdf"))
+        self.assertEqual(self.uploads(), ["dbx:Temp/Pie\u0300ces/x.pdf"])
+
+    def test_put_never_creates_an_allowed_folder(self):
+        for folders, dest in ((["/Tmep"], "/Tmep/x.pdf"), (["/Tmep"], "/Tmep/a/x.pdf"), (["/Temp", "/Temp/Sub"], "/Temp/sub/a/x.pdf")):
+            with self.subTest(dest):
+                self.secret(allowed_folders=folders)
+                self.refused("put", "new.pdf", dest, why="allowed_folders")
+
+    def test_put_that_fails_says_what_may_remain(self):
+        (self.d / "half").touch()
+        p = self.run_dropbox("put", "new.pdf", "/Temp/a/b/x.pdf")
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertIn("connection reset", p.stderr)
+        self.assertIn("may have been created: /Temp/a, /Temp/a/b", p.stderr)
+        p = self.run_dropbox("put", "new.pdf", "/Temp/x.pdf")
+        self.assertNotIn("created", p.stderr)
+
     def test_put_not_confirmed_by_dropbox(self):
         for state in ("lost", "corrupt"):
             with self.subTest(state):
                 (self.d / state).touch()
-                p = self.run_dropbox("put", "new.pdf", f"/Temp/{state}.pdf")
-                self.assertEqual(p.returncode, 1)
+                p = self.run_dropbox("put", "new.pdf", f"/Temp/{state}/x.pdf")
+                self.assertEqual((p.returncode, p.stdout), (1, ""))
+                self.assertIn(f"may have been created: /Temp/{state}", p.stderr)
                 self.assertIn("check", p.stderr)
                 (self.d / state).unlink()
 
@@ -284,9 +327,10 @@ class Repository(unittest.TestCase):
             for v in (cs, rt, at):
                 self.assertNotIn(v, log)
 
-    READS = ("search", "list_folder", "fetch", "get_files", "get_file_metadata", "file_preview", "list_shared_links",
-             "get_shared_link_metadata", "list_file_requests", "get_file_request", "check_job_status", "who_am_i", "paper_read_document",
-             "paper_list_recent_docs", "paper_get_doc_history")  # fmt: skip
+    READS = ("search", "list_folder", "fetch", "get_file_metadata", "file_preview", "check_job_status", "who_am_i",
+             "paper_read_document", "paper_list_recent_docs", "paper_get_doc_history")  # fmt: skip
+    ASKED = ("create_file", "put_file", "get_files", "list_shared_links", "get_shared_link_metadata", "list_file_requests",
+             "get_file_request")  # fmt: skip
     REFUSED = ("delete", "move", "copy", "create_shared_link", "create_file_request", "create_folder", "download_link")
 
     def connector(self, tool, raw=None, **tool_input):
@@ -296,7 +340,9 @@ class Repository(unittest.TestCase):
 
     def test_connector(self):
         p = "mcp__claude_ai_Dropbox__"
-        for name in (*self.READS, "create_file", "put_file"):  # the whole account, not the allowed folders
+        for name in self.READS:  # free on the whole account (operator's decision, 2026-12-30)
+            self.assertEqual(self.connector(p + name), "allow", name)
+        for name in self.ASKED:  # a new file, or an answer that holds links anyone can open
             self.assertEqual(self.connector(p + name), "ask", name)
         self.assertEqual(self.connector(p + "put_file", file_id="id:abc", expected_rev="1"), "deny")  # replaces a file
         for name in (*self.REFUSED, "paper_edit_content", "sign_send_signature_request_reminders", "a_new_tool"):
@@ -306,13 +352,39 @@ class Repository(unittest.TestCase):
         self.assertEqual(self.connector("Bash"), "allow")
         self.assertEqual(self.connector("", raw='{"tool_name": Dropbox'), "deny")
 
+    def reason(self, command):
+        event = json.dumps({"tool_input": {"command": command}})
+        out = subprocess.run(["bash", str(RELAY / "policy/hooks/guard-bash.sh")], input=event, capture_output=True, text=True).stdout
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_the_confirmation_shows_the_whole_path(self):
+        path = "/Documents/Inbox/" + "a long folder name; with & signs/" * 12 + "x.pdf"
+        for command in (f'cd /workspace && dropbox put a.pdf "{path}"', f'dropbox put a.pdf \\\n  "{path}"',
+                        f'dropbox 2>/dev/null put a.pdf "{path}"', f"dropbox 'put' a.pdf '{path}'"):  # fmt: skip
+            with self.subTest(command[:40]):
+                self.assertIn(path, self.reason(command))
+        self.assertIn("missing folder is created", self.reason("dropbox put a.pdf /Temp/a.pdf"))
+        two = self.reason("dropbox put a.pdf /Temp/a.pdf\ndropbox put b.pdf /Temp/b.pdf")
+        self.assertIn("/Temp/a.pdf", two)
+        self.assertIn("/Temp/b.pdf", two)
+        for hidden in ('drop""box put b.pdf /Temp/b.pdf', "drop\\box 2>/dev/null put b.pdf /Temp/b.pdf"):
+            with self.subTest(hidden):
+                self.assertIn("/Temp/b.pdf", self.reason("dropbox put a.pdf /Temp/a.pdf\n" + hidden))
+        both = self.reason("drive put a.pdf Invoices; dropbox put a.pdf /Temp/a.pdf")
+        self.assertIn("Google Drive", both)
+        self.assertIn("/Temp/a.pdf", both)
+
     def test_managed_settings(self):
         s = json.loads((RELAY / "policy/managed-settings.json").read_text())
         p = "mcp__claude_ai_Dropbox__"
         for name in self.REFUSED:
             self.assertIn(p + name, s["permissions"]["deny"])
-        for name in (*self.READS, "create_file", "put_file"):
+        for name in self.READS:
+            self.assertIn(p + name, s["permissions"]["allow"])
+        for name in self.ASKED:
             self.assertIn(p + name, s["permissions"]["ask"])
+        listed = [x for rules in s["permissions"].values() if isinstance(rules, list) for x in rules if x.startswith(p)]
+        self.assertEqual(len(listed), len(self.READS + self.ASKED + self.REFUSED))
         self.assertIn("Bash(dropbox put *)", s["permissions"]["ask"])
         for c in ("ls", "cat", "get"):
             self.assertIn(f"Bash(dropbox {c} *)", s["permissions"]["allow"])
