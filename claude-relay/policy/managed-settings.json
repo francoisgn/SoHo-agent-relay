@@ -44,6 +44,13 @@
       "mcp__claude_ai_Google_Drive__trash_file",
       "mcp__claude_ai_Google_Drive__update_file",
       "mcp__claude_ai_Google_Drive__copy_file",
+      "mcp__claude_ai_Dropbox__delete",
+      "mcp__claude_ai_Dropbox__move",
+      "mcp__claude_ai_Dropbox__copy",
+      "mcp__claude_ai_Dropbox__create_shared_link",
+      "mcp__claude_ai_Dropbox__create_file_request",
+      "mcp__claude_ai_Dropbox__create_folder",
+      "mcp__claude_ai_Dropbox__download_link",
       "Read(~/.gmailctl/credentials.json)",
       "Read(~/.gmailctl/token.json)",
       "Read(~/.config/inbox-butler/credentials.json)",
@@ -100,7 +107,15 @@
       "mcp__claude_ai_Google_Drive__read_file_content",
       "mcp__claude_ai_Google_Drive__download_file_content",
       "mcp__claude_ai_Google_Drive__list_recent_files",
-      "mcp__claude_ai_Google_Drive__get_file_permissions"
+      "mcp__claude_ai_Google_Drive__get_file_permissions",
+      "Bash(dropbox put *)",
+      "mcp__claude_ai_Dropbox__create_file",
+      "mcp__claude_ai_Dropbox__put_file",
+      "mcp__claude_ai_Dropbox__get_files",
+      "mcp__claude_ai_Dropbox__list_shared_links",
+      "mcp__claude_ai_Dropbox__get_shared_link_metadata",
+      "mcp__claude_ai_Dropbox__list_file_requests",
+      "mcp__claude_ai_Dropbox__get_file_request"
     ],
     "allow": [
       "Bash(unifi get *)",
@@ -109,6 +124,20 @@
       "Bash(drive ls *)",
       "Bash(drive cat *)",
       "Bash(drive get *)",
+      "Bash(dropbox ls)",
+      "Bash(dropbox ls *)",
+      "Bash(dropbox cat *)",
+      "Bash(dropbox get *)",
+      "mcp__claude_ai_Dropbox__search",
+      "mcp__claude_ai_Dropbox__list_folder",
+      "mcp__claude_ai_Dropbox__fetch",
+      "mcp__claude_ai_Dropbox__get_file_metadata",
+      "mcp__claude_ai_Dropbox__file_preview",
+      "mcp__claude_ai_Dropbox__check_job_status",
+      "mcp__claude_ai_Dropbox__who_am_i",
+      "mcp__claude_ai_Dropbox__paper_read_document",
+      "mcp__claude_ai_Dropbox__paper_list_recent_docs",
+      "mcp__claude_ai_Dropbox__paper_get_doc_history",
       "mcp__claude_ai_Gmail__label_thread",
       "mcp__claude_ai_Gmail__unlabel_thread",
       "mcp__claude_ai_Gmail__label_message",
@@ -194,6 +223,11 @@
           {
             "type": "command",
             "command": "/etc/claude-code/hooks/guard-drive.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "/etc/claude-code/hooks/guard-dropbox.sh",
             "timeout": 10
           }
         ]

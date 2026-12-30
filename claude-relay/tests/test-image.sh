@@ -44,7 +44,16 @@ check "acme.sh" "$3" env HOME=/tmp /opt/acme.sh/acme.sh --version
 check "rclone (binary)" "rclone v$4" env -i /usr/local/lib/rclone/rclone version --config ""
 check "rclone hides its environment" "hidden" sh -c 'sleep 4 | MARK=zz /usr/local/lib/rclone/rclone rcat --config "" /tmp/x &
   sleep 2; p=$(pgrep -x rclone) && ! cat "/proc/$p/environ" 2>/dev/null && echo hidden'
+check "rclone copies from a descriptor of its caller" "same" python3 -c '
+import os, subprocess
+open("/tmp/a", "w").write("same")
+fd = os.open("/tmp/a", os.O_RDONLY)
+os.rename("/tmp/a", "/tmp/b")
+subprocess.run(["/usr/local/lib/rclone/rclone", "copyto", "--config", "", "--copy-links", "--ignore-existing",
+                f"/proc/{os.getpid()}/fd/{fd}", "/tmp/c"], check=True)
+print(open("/tmp/c").read())'
 check "drive (wrapper)" "drive_remote" sh -c '! drive ls'
+check "dropbox (wrapper)" "dropbox_remote" sh -c '! dropbox ls'
 check "gh (binary)" "gh version" env HOME=/tmp /usr/local/lib/gh/gh --version
 check "inbox-butler (import)" "" env PYTHONPATH=/usr/local/lib/inbox-butler python3 -B -c 'import inbox_butler'
 check "tesseract fra" "fra" tesseract --list-langs

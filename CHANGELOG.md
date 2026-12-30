@@ -33,6 +33,15 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   through rclone 1.76.1 from its official image pinned by digest. Storing a new file is confirmed on the phone (guard on the
   command's text); nothing is deleted, overwritten, moved, shared, and no folder is created. New hook `guard-drive`: a Drive,
   Docs, Sheets or Slides connector reaches the whole Drive, so its calls are confirmed or refused.
+- Dropbox (#36): `dropbox ls|cat|get|put` (`bin/dropbox`), limited to the `allowed_folders` of the secret `dropbox_remote` (none:
+  no access), through the same rclone as Google Drive. Storing a new file is confirmed on the phone, with the whole
+  command shown (a path hidden in a variable is refused); nothing is deleted, moved or shared, and an existing file is refused
+  (known limit: one created at the same path during the upload is replaced). Operator's decisions of 2026-12-30: a folder
+  missing below an allowed one is created with the file, and named in the output; the claude.ai connector keeps reading freely,
+  on the whole Dropbox, unlike the Drive one. New hook `guard-dropbox`: a new file and the tools that return links are
+  confirmed, the rest is refused. Once deployed, the interim outbox `/workspace/outbox/dropbox/` ends.
+- `guard-bash` reads the subcommand of `drive` and `dropbox` as the shell does (`guard-store.py`): anything but `ls`, `cat` and
+  `get` is confirmed, what cannot be read is refused.
 - `guard-bash` refuses `ps` with BSD's `e` option (it prints the environment of processes, secrets included), and no longer
   takes the text after a heredoc quoted in a comment or a string for a note: `inbox-butler filters apply` was not asked there.
 - The relay merges pull requests on green CI (#60, operator's decision of 2026-12-26; its own, says its policy): `gh pr merge <n> -R <repo>

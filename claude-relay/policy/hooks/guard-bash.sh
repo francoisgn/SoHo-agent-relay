@@ -300,9 +300,9 @@ fi
 if grep -Eq '/usr/local/lib/gh|lib/+gh/|(^|[^A-Za-z0-9_.~-])(\./+)?gh/+gh([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+gh([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
   deny "the real gh binary skips the relay's refusals. Run 'gh'"
 fi
-# Same for rclone (#73): the real binary takes any command (delete, sync, link); only the wrapper (`drive`) runs it.
+# Same for rclone (#73): the real binary takes any command (delete, sync, link); only the wrappers (`drive`, `dropbox`) run it.
 if grep -Eq '/usr/local/lib/rclone|lib/+rclone|(^|[^A-Za-z0-9_.~-])(\./+)?rclone/+rclone([^A-Za-z0-9_.-]|$)|(^|[^A-Za-z0-9_.~-])\./+rclone([^A-Za-z0-9_.-]|$)' <<<"$cmd"; then
-  deny "the real rclone binary skips the relay's Drive rules. Run 'drive ls|cat|get|put'"
+  deny "the real rclone binary skips the relay's Drive and Dropbox rules. Run 'drive' or 'dropbox' (ls|cat|get|put)"
 fi
 # gcp-inbox-butler (operator's decision B, 2026-12-17, first taken for gmailctl): only its writes are confirmed, when
 # written plainly in command position (start of a simple command, after ; & | ( $( `, `{ `, `! `, then/do/else, a wrapper
@@ -342,6 +342,39 @@ fi
 # many costs less than a file sent unseen. Quotes, backslashes and redirections are removed first.
 if grep -Eq '(^|[^A-Za-z0-9_-])drive[[:space:]]+put([^A-Za-z0-9_-]|$)' <<<"$flat"$'\n'"$noredir"; then
   ask "a new file on Google Drive: check the file, the folder and who can see it"
+fi
+# Same for Dropbox (#36). A missing folder is created, so a typo makes one: the question shows each line that
+# stores a file, uncut, and a line whose path cannot be read (expansion, xargs, find's {}) is refused.
+DBX='(^|[^A-Za-z0-9_-])dropbox[[:space:]]+put([^A-Za-z0-9_-]|$)'
+if grep -Eq "$DBX" <<<"$flat"$'\n'"$noredir"; then
+  joined=${raw_cmd//$'\\\n'/}
+  shown=""
+  while IFS= read -r line; do
+    [[ ${line//[\"\'\\]/} == *put* ]] || continue # no process for the other lines: the hook has 10 s
+    bare=$(sed -E "s/[\"'\\\\]//g; p; s/(&|[0-9]*)>>?&?[[:space:]]*[^[:space:];&|)]+/ /g" <<<"$line")
+    ! grep -Eq "$DBX" <<<"$bare" || shown+="${shown:+ | }$line"
+  done <<<"$joined"
+  shown=${shown:-$joined}
+  if grep -Eq '[$`]|\{\}' <<<"$shown" || grep -Eq "(^|[^A-Za-z0-9_-])xargs[[:space:]].*dropbox" <<<"$joined"; then
+    deny "the operator must read the whole path to confirm it. Write 'dropbox put <file> <path>' in full, one file at a time, without variable, substitution, xargs or find -exec, on a line of its own"
+  fi
+  # Added to another question, never hidden by it.
+  ask_reason="${ask_reason:+$ask_reason. Also: }a new file on Dropbox (a missing folder is created): check the path, letter by letter, and who can see it: $shown"
+fi
+# Both tools again, from the subcommand as the shell reads it (guard-store.py): anything but ls, cat and get asks, what cannot
+# be read is refused. Only when the text may name a tool: python takes time on a small host.
+if grep -Eq "(^|[^A-Za-z0-9_-])(drive|dropbox)([^A-Za-z0-9_-]|\$)|bin/[^[:space:]]*[]*?[]" <<<"$flat" || [[ $raw_cmd == *"\$'"* ]]; then
+  store=$(python3 -I "${BASH_SOURCE[0]%/*}/guard-store.py" <<<"$raw_cmd" 2>/dev/null) || store=$'ask\tdrive or dropbox\t(the guard could not read this command)'
+  while IFS=$'\t' read -r verdict name call; do
+    [ "$verdict" != deny ] || deny "a $name command whose subcommand or path cannot be read. Write '$name ls|cat|get|put …' in full, without variable, substitution or xargs"
+    [ "$verdict" = ask ] || continue
+    [[ "${ask_reason//[\"\'\\]/} " != *"${call//[\"\'\\]/} "* ]] || continue # already in the question
+    ask_reason="${ask_reason:+$ask_reason. Also: }a $name command other than ls, cat or get: check the file, the path and who can see it: $call"
+  done <<<"$store"
+fi
+# The same call as a list, from a program: ['dropbox', 'put', …].
+if grep -Eq "(drive|dropbox)[\"'][[:space:]]*,[[:space:]]*[\"']put[\"']" <<<"$raw_cmd"; then
+  ask_reason="${ask_reason:+$ask_reason. Also: }a program that stores a new file on Google Drive or Dropbox: check the file, the path and who can see it: ${raw_cmd//$'\n'/ | }"
 fi
 # Its secrets by a relative path on the host (`ssh host 'cd …/claude-relay && cat secrets/gh_token'`).
 if grep -Eq "${B}ssh${E}" <<<"$cmd" && grep -Eq "claude-relay" <<<"$cmd" && grep -Eq "(^|[[:space:]\"'=./])secrets/" <<<"$cmd"; then
