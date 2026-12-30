@@ -33,6 +33,8 @@ Notable changes, newest first. No releases yet: entries accumulate under "Unrele
   through rclone 1.76.1 from its official image pinned by digest. Storing a new file is confirmed on the phone (guard on the
   command's text); nothing is deleted, overwritten, moved, shared, and no folder is created. New hook `guard-drive`: a Drive,
   Docs, Sheets or Slides connector reaches the whole Drive, so its calls are confirmed or refused.
+- `drive`: hardening of local file handling. A local file is opened once, and rclone works on that descriptor; `get` checks the
+  MD5 and gives the file its name only when it is complete.
 - `guard-bash` refuses `ps` with BSD's `e` option (it prints the environment of processes, secrets included), and no longer
   takes the text after a heredoc quoted in a comment or a string for a note: `inbox-butler filters apply` was not asked there.
 - The relay merges pull requests on green CI (#60, operator's decision of 2026-12-26; its own, says its policy): `gh pr merge <n> -R <repo>

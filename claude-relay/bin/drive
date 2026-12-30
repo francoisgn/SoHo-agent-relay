@@ -11,6 +11,9 @@ path is resolved one folder at a time and must name exactly one; a file is then 
 does not exist is refused, never created: a new one would inherit the root's sharing. Shortcuts are not followed: they may
 lead out of the folder. rclone's root folder is not a security boundary: the token reaches the whole Drive, this tool does not.
 
+Local files are opened here, once, and checked on the open descriptor, which is all rclone gets. A download goes to a `.partial`
+file, which takes its name once it is complete and checked.
+
 The secret drive_remote is the JSON of an rclone remote (`rclone config dump`, one remote). It reaches rclone in its
 environment, never in its arguments, and nothing is written to disk.
 Exit codes: 1 refused or failed, 2 usage, 4 the authorisation must be renewed by the operator.
@@ -20,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -29,6 +33,7 @@ REAL = "/usr/local/lib/rclone/rclone"
 SECRET = "/run/relay-secrets/drive_remote"
 WORKSPACE = "/workspace"
 CAT_MAX = 1024 * 1024
+MD5 = ("--hash", "--hash-type", "md5")
 USAGE = """usage: drive ls [-R] [folder] | drive cat <file> | drive get <file> <local path>
        drive put <local file> <folder> [--folder-id <expected id>]     (folder: a path, or / for the root)"""
 
@@ -79,10 +84,10 @@ class Remote:
             self.env[f"RCLONE_CONFIG_KB_{key.upper()}"] = conf[key]
         self.env["RCLONE_CONFIG_KB_SCOPE"] = conf.get("scope") or "drive"
 
-    def rclone(self, folder, *args, capture=True, timeout=300):
+    def rclone(self, folder, *args, stdout=subprocess.PIPE, timeout=300):
         cmd = [REAL, args[0], "--config", "", "--drive-skip-shortcuts", "--log-level", "ERROR", "--retries", "2",
                "--low-level-retries", "4", "--transfers", "1", "--checkers", "2", *args[1:]]  # fmt: skip
-        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE,
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.PIPE,
                            timeout=timeout, env=self.env | {"RCLONE_CONFIG_KB_ROOT_FOLDER_ID": folder})  # fmt: skip
         if p.returncode != 0:
             err = p.stderr.decode(errors="replace").strip()
@@ -112,16 +117,30 @@ class Remote:
         parent, _, name = path.rstrip("/").rpartition("/")
         need(name, "not a file path")
         folder = self.folder(parent or "/")
-        found = [e for e in self.items(folder, "--files-only") if not e["IsDir"] and nfc(e["Name"]) == nfc(name)]
+        found = [e for e in self.items(folder, "--files-only", *MD5) if not e["IsDir"] and nfc(e["Name"]) == nfc(name)]
         need(found, f"file not found: {clean(path)}")
         need(len(found) == 1, f"{len(found)} files are named {clean(path)}: the operator renames one")
         return folder, found[0]
 
 
-def local(path):
-    real = os.path.realpath(path)
-    need(os.path.commonpath([real, WORKSPACE]) == WORKSPACE, f"{path} is outside {WORKSPACE}")
-    return real
+def opened(path, flags, what):
+    """A descriptor on a local file or folder, once its real place is known to be in the workspace; and that place."""
+    try:
+        fd = os.open(path, flags | os.O_CLOEXEC)
+    except OSError as e:
+        raise Refused(f"{what}: {clean(path)} ({e.strerror})") from None
+    real = os.readlink(f"/proc/self/fd/{fd}")
+    need(os.path.commonpath([real, WORKSPACE]) == WORKSPACE, f"{clean(path)} is outside {WORKSPACE}")
+    return fd, real
+
+
+def md5(fd):
+    digest = hashlib.md5()
+    os.lseek(fd, 0, os.SEEK_SET)
+    with open(fd, "rb", closefd=False) as f:
+        while chunk := f.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def ls(remote, recursive, path):
@@ -134,41 +153,58 @@ def ls(remote, recursive, path):
 def cat(remote, path):
     folder, e = remote.file(path)
     need(0 <= e["Size"] <= CAT_MAX, "too large or a Google document: use drive get")
-    remote.rclone(folder, "cat", "kb:" + e["Name"], capture=False)
+    remote.rclone(folder, "cat", "kb:" + e["Name"], stdout=None)
 
 
 def get(remote, path, dest):
     folder, e = remote.file(path)
-    if os.path.isdir(dest):
-        dest = os.path.join(dest, nfc(e["Name"]))
-    dest = local(dest)
-    need(os.path.isdir(os.path.dirname(dest)), f"no folder {os.path.dirname(dest)}")
-    need(not os.path.lexists(dest), f"{dest} exists: nothing is overwritten")
-    remote.rclone(folder, "copyto", "--ignore-existing", "kb:" + e["Name"], dest, timeout=None)
-    need(os.path.isfile(dest), "nothing was downloaded")
-    print(f"downloaded {clean(path)} to {clean(dest)} ({os.path.getsize(dest)} bytes)")
+    parent, name = (dest, nfc(e["Name"])) if os.path.isdir(dest) else os.path.split(dest)
+    need(name not in ("", ".", "..") and "/" not in name, f"not a file path: {clean(dest)}")
+    into, real = opened(parent or ".", os.O_RDONLY | os.O_DIRECTORY, "no folder")
+    shown = clean(os.path.join(real, name))
+    try:
+        os.stat(name, dir_fd=into, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        raise Refused(f"{shown} exists: nothing is overwritten")
+    partial = f".{name[:50]}.{os.getpid()}.partial"
+    fd = os.open(partial, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=into)
+    try:
+        remote.rclone(folder, "cat", "kb:" + e["Name"], stdout=fd, timeout=None)
+        size = os.fstat(fd).st_size
+        if e["Size"] >= 0:  # not a Google document, whose export has neither size nor hash
+            same = size == e["Size"] and md5(fd) == (e.get("Hashes") or {}).get("md5")
+            need(same, "the download is not the file Drive announced: nothing kept")
+        try:
+            os.link(partial, name, src_dir_fd=into, dst_dir_fd=into, follow_symlinks=False)
+        except FileExistsError:
+            raise Refused(f"{shown} appeared during the download: nothing is overwritten, nothing kept") from None
+    finally:
+        try:
+            os.unlink(partial, dir_fd=into)
+        except FileNotFoundError:
+            pass
+    print(f"downloaded {clean(path)} to {shown} ({size} bytes{', md5 checked' if e['Size'] >= 0 else ''})")
 
 
 def put(remote, source, path, expected):
-    real = local(source)
-    need(os.path.isfile(real), f"not a file: {source}")
+    fd, _ = opened(source, os.O_RDONLY | os.O_NONBLOCK, "not a file")
+    need(stat.S_ISREG(os.fstat(fd).st_mode), f"not a file: {clean(source)}")
     name = nfc(os.path.basename(os.path.abspath(source)))
     folder = remote.folder(path)
     need(expected in (None, folder), f"{clean(path)} has the id {folder}, not the expected one")
 
     def same():
-        return [e for e in remote.items(folder, "--hash", "--hash-type", "md5") if nfc(e["Name"]) == name]
+        return [e for e in remote.items(folder, *MD5) if nfc(e["Name"]) == name]
 
     need(not same(), f"{clean(path)} already has {clean(name)}: nothing is overwritten")
-    digest = hashlib.md5()
-    with open(real, "rb") as f:
-        while chunk := f.read(1024 * 1024):
-            digest.update(chunk)
-    md5 = digest.hexdigest()
-    remote.rclone(folder, "copyto", "--ignore-existing", real, "kb:" + name, timeout=None)
+    digest = md5(fd)
+    # --copy-links: the descriptor of this process is a link of /proc; the type of the file comes from its name on Drive
+    remote.rclone(folder, "copyto", "--copy-links", "--ignore-existing", f"/proc/{os.getpid()}/fd/{fd}", "kb:" + name, timeout=None)
     for wait in (1, 2, 0):  # the listing may lag behind the upload
         found = same()
-        if len(found) == 1 and (found[0].get("Hashes") or {}).get("md5") == md5:
+        if len(found) == 1 and (found[0].get("Hashes") or {}).get("md5") == digest:
             print(f"stored {clean(name)} in {clean(path)} ({found[0]['Size']} bytes, md5 checked, id {found[0]['ID']})")
             return
         time.sleep(wait)
