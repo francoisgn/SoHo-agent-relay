@@ -283,7 +283,7 @@ sont toujours refusés à la lecture. Dans cet ordre :
 |---|---|
 | `drive ls [-R] [dossier]` | liste : type, taille, date, id, chemin |
 | `drive cat <fichier>` | affiche un fichier (1 Mio au plus) |
-| `drive get <fichier> <chemin local>` | télécharge dans `/workspace` ; un document Google sort en `.docx`, `.xlsx`, `.pptx` |
+| `drive get <fichier> <chemin local>` | télécharge dans `/workspace` ; un document Google sort en `.docx`, `.xlsx`, `.pptx`, sans vérification ; pour tout autre fichier, le MD5 est vérifié. Un téléchargement interrompu ne laisse au pire qu'un fichier `.….partial` |
 | `drive put <fichier local> <dossier> [--folder-id <id>]` | dépose un **nouveau** fichier, sur approbation, puis vérifie son MD5 ; `--folder-id` : refuse si le dossier n'a pas cet id |
 
 - **Dossiers** : Drive accepte deux éléments du même nom au même endroit. Le chemin est donc suivi dossier par dossier, un

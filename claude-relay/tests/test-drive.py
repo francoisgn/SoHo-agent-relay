@@ -2,6 +2,7 @@
 """bin/drive (#73): Google Drive for the relay: list, read, download, store a new file. A stub stands for the real rclone and
 answers from a small tree. Every refusal must leave no copy behind."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -26,10 +27,22 @@ def walk(i, prefix=""):
     for e in tree.get(i, []):
         yield dict(e, Path=prefix + e["Name"])
         if e["IsDir"] and "-R" in a: yield from walk(e["ID"], prefix + e["Name"] + "/")
+def swap():  # when a copy starts, the folder ws/sub becomes a link to another folder
+    if os.path.exists(d + "/swap"):
+        os.rename(d + "/ws/sub", d + "/ws/moved")
+        os.symlink(d + "/outside", d + "/ws/sub")
+    if os.path.exists(d + "/appear"): open(d + "/ws/a.pdf", "w").write("mine")
 if a[0] == "lsjson":
     print(json.dumps([e for e in walk(here) if e["IsDir"] or "--dirs-only" not in a]))
-elif a[0] == "cat": sys.stdout.write("content")
+elif a[0] == "cat":
+    swap()
+    if os.path.exists(d + "/cut"):
+        sys.stdout.write("cont")
+        sys.stdout.flush()
+        sys.exit("connection reset")
+    sys.stdout.write("content")
 elif a[0] == "copyto":
+    swap()
     src, dst = a[-2:]
     if dst.startswith("kb:"):
         if not os.path.exists(d + "/lost"):
@@ -47,18 +60,21 @@ def folder(name, fid):
 
 
 def file(name, fid, size=7):
-    return {"Name": name, "IsDir": False, "Size": size, "ID": fid, "ModTime": "2026-12-29T10:00:00.000Z"}
+    return {"Name": name, "IsDir": False, "Size": size, "ID": fid, "ModTime": "2026-12-29T10:00:00.000Z",
+            "Hashes": {"md5": hashlib.md5(b"content").hexdigest()}}  # fmt: skip
 
 
 TREE = {
     ROOT: [folder("Invoices", "invoicesid0000001"), folder("Twice", "twiceid0000000001"), folder("Twice", "twiceid0000000002"),
            folder("Pie\u0300ces", "piecesid000000001"), file("top.txt", "topid000000000001")],
-    "invoicesid0000001": [folder("2026", "y2026id0000000001"), file("a.pdf", "aid00000000000001")],
+    "invoicesid0000001": [folder("2026", "y2026id0000000001"), file("a.pdf", "aid00000000000001"),
+                          file("short.txt", "shortid", 8)],
     "y2026id0000000001": [file("b.pdf", "bid00000000000001"), file("same.txt", "sid1"), file("same.txt", "sid2"),
                           file("big.txt", "bigid", 5_000_000), file("doc.docx", "docid", -1)],
 }  # fmt: skip
 
 
+@unittest.skipUnless(sys.platform == "linux", "the wrapper runs in the container and needs /proc: CI runs this")
 class Drive(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -131,8 +147,39 @@ class Drive(unittest.TestCase):
         self.assertEqual((self.ws / "b.pdf").read_text(), "content")
         self.ok("get", "Invoices/a.pdf", "other.pdf")
         self.assertTrue((self.ws / "other.pdf").exists())
-        copies = [c["args"] for c in self.calls() if c["args"][0] == "copyto"]
-        self.assertTrue(copies and all("--ignore-existing" in a for a in copies))
+        self.ok("get", "Invoices/2026/doc.docx", ".")
+        self.assertEqual(sorted(os.listdir(self.ws)), ["b.pdf", "doc.docx", "new.pdf", "other.pdf"])
+
+    def swap(self):
+        (self.ws / "sub").mkdir()
+        (self.ws / "sub/f.txt").write_text("approved")
+        (self.d / "outside").mkdir()
+        (self.d / "outside/f.txt").write_text("other")
+        (self.d / "swap").touch()
+
+    def test_get_keeps_to_the_folder_it_opened(self):
+        self.swap()
+        self.ok("get", "Invoices/a.pdf", "sub/a.pdf")
+        self.assertEqual(os.listdir(self.d / "outside"), ["f.txt"])
+        self.assertEqual((self.ws / "moved/a.pdf").read_text(), "content")
+
+    def test_put_keeps_to_the_file_it_opened(self):
+        self.swap()
+        self.assertIn("8 bytes, md5 checked", self.ok("put", "sub/f.txt", "Invoices"))
+        self.assertIn(hashlib.md5(b"approved").hexdigest(), (self.d / "tree.json").read_text())
+
+    def test_get_leaves_nothing_that_looks_complete(self):
+        (self.d / "cut").touch()
+        self.refused("get", "Invoices/a.pdf", ".", why="connection reset")
+        (self.d / "cut").unlink()
+        self.refused("get", "Invoices/short.txt", ".", why="not the file")
+        self.assertEqual(os.listdir(self.ws), ["new.pdf"])
+
+    def test_get_does_not_replace_a_file_that_appeared(self):
+        (self.d / "appear").touch()
+        self.refused("get", "Invoices/a.pdf", "a.pdf", why="appeared")
+        self.assertEqual((self.ws / "a.pdf").read_text(), "mine")
+        self.assertEqual(sorted(os.listdir(self.ws)), ["a.pdf", "new.pdf"])
 
     def test_get_refused(self):
         (self.ws / "out").symlink_to(self.d)
@@ -148,6 +195,7 @@ class Drive(unittest.TestCase):
         copy = next(c for c in self.calls() if c["args"][0] == "copyto")
         self.assertEqual(copy["env"]["RCLONE_CONFIG_KB_ROOT_FOLDER_ID"], "y2026id0000000001")
         self.assertEqual(copy["args"][-1], "kb:new.pdf")
+        self.assertRegex(copy["args"][-2], "^/proc/[0-9]+/fd/[0-9]+$")
         self.assertIn("--ignore-existing", copy["args"])
         self.ok("put", "new.pdf", "/")
 
@@ -158,12 +206,13 @@ class Drive(unittest.TestCase):
     def test_put_refused(self):
         (self.ws / "b.pdf").write_text("other")
         (self.ws / "empty").mkdir()
+        os.mkfifo(self.ws / "pipe")
         (self.ws / "link.pdf").symlink_to(self.d / "secret")
         for src, dest, why in (
             ("b.pdf", "Invoices/2026", "already"), ("new.pdf", "Missing", "not found"), ("new.pdf", "Invoices/2027", "not found"),
             ("new.pdf", "Twice", "2 "), ("new.pdf", "Invoices/../Twice", "path"), ("new.pdf", "", "path"),
             ("new.pdf", "Invoices/a.pdf", "not found"), (str(self.d / "secret"), "Invoices", "outside"),
-            ("link.pdf", "Invoices", "outside"), ("empty", "Invoices", "not a file"), ("absent", "Invoices", "not a file"),
+            ("link.pdf", "Invoices", "outside"), ("empty", "Invoices", "not a file"), ("pipe", "Invoices", "not a file"), ("absent", "Invoices", "not a file"),
         ):  # fmt: skip
             with self.subTest(f"{src} {dest}"):
                 self.refused("put", src, dest, why=why)
